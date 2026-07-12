@@ -58,11 +58,20 @@ top of `docs_writer.py` powers the in-app update check.
 
 Single file, three layers, top to bottom:
 
-1. **Theme constants + `_type_char()`** — dark-mode color palette and the
+1. **Theme constants, settings, i18n + `_type_char()`** — dark-mode color
+   palette; persisted user settings (`_load_settings`/`_save_settings` →
+   `~/Library/Application Support/Docs Writer/settings.json`: `language`,
+   `hotkey_toggle`, `hotkey_stop`); localization (`LANGUAGES` cs/en/de,
+   `STRINGS` dict, `tr(key)` — ALL UI strings go through `tr()`; switching
+   language calls `_rebuild_ui()` which destroys and rebuilds every widget);
+   hotkey helpers (`_valid_hotkey`, `_hotkey_label` → ⌃⇧V symbols); and the
    low-level key sender. `_type_char` posts Quartz keyboard events; `\n` and
    `\t` use hardware keycodes (36, 48), everything else goes through
    `CGEventKeyboardSetUnicodeString` so any Unicode (incl. Czech diacritics)
-   works.
+   works. The file also carries two macOS-26 workarounds: pynput's keyboard
+   layout is read once on the main thread (`_prime_keycode_context`, TIS*
+   APIs crash off-main-thread) and the Dock icon is set only after the Tk
+   window exists (an early `NSApplication` breaks Tk).
 2. **`TypingEngine`** — runs on a background thread (`start(text)` spawns it).
    Owns `_stop_flag` / `_pause_flag` (`threading.Event`) and exposes shared
    state the UI reads by polling: `pos`, `total`, `countdown`, `status`
@@ -74,13 +83,19 @@ Single file, three layers, top to bottom:
    `rev_breaks`/`rev_interval` — periodic 2.5–7 s "revision breaks" at word
    boundaries so Google Docs version history segments like human writing.
 3. **`DocsWriterApp`** — CustomTkinter window (dark theme): sidebar with a
-   scrollable settings area (5 style sliders + revision-breaks switch),
-   Tutorial button (opens a `CTkToplevel` with Czech usage docs), and a
-   check-for-updates button (queries the GitHub releases API off-thread,
-   compares tags against `APP_VERSION`, turns into a download button when
-   newer). Source textbox card left, read-only live-output mirror right,
-   progress/ETA status bar. Global hotkeys via `pynput.keyboard.GlobalHotKeys`:
-   ESC = stop, ⌃⇧V = start/pause — both work when another app is focused.
+   scrollable settings area (5 style sliders + revision-breaks switch, a
+   KEYBOARD SHORTCUTS section where clicking a button records a new combo
+   via a one-off pynput listener, and a language picker cs/en/de),
+   Tutorial button (opens a `CTkToplevel` with localized usage docs incl.
+   a section on required macOS permissions), and a check-for-updates button
+   (queries the GitHub releases API off-thread, compares tags against
+   `APP_VERSION`, turns into a download button when newer). Source textbox
+   card left, read-only live-output mirror right, progress/ETA status bar.
+   Global hotkeys via `pynput.keyboard.GlobalHotKeys` (restarted by
+   `_start_hotkeys()` whenever a binding changes): defaults ESC = stop,
+   ⌃⇧V = start/pause — both work when another app is focused. `_on_start`
+   checks `AXIsProcessTrusted` and shows a warning instead of silently
+   typing nothing when the Accessibility permission is missing.
 
 **Threading rule:** the engine thread never touches widgets and calls no UI
 callbacks. The UI polls engine state every `POLL_MS` (50 ms) in
@@ -100,7 +115,9 @@ user-facing) and this file to match.
 
 ## Conventions
 
-- UI strings and code comments are in **Czech** — keep new UI text Czech.
+- Code comments are in **Czech**. UI strings are localized: never hardcode
+  them in widgets — add a key to all three languages in `STRINGS` (cs is
+  the source of truth) and use `tr("key")`.
 - Keep everything in the single `docs_writer.py` file unless it grows
   significantly; match the existing section-header comment style
   (`# ── Název ──…`).

@@ -40,6 +40,9 @@ cd "Docs writer"
 4. Aplikace začne sama psát
 5. **⌃⇧V** = pauza / pokračovat, **ESC** nebo **Stop** = přerušit – obojí funguje i když je fokus v cílové aplikaci
 
+Obě zkratky jdou změnit v sidebaru v sekci **KLÁVESOVÉ ZKRATKY** – klikni na
+tlačítko u akce a stiskni novou kombinaci. Uloží se a platí hned.
+
 ---
 
 ## Nastavení stylu psaní
@@ -54,9 +57,14 @@ cd "Docs writer"
 | **Revizní pauzy** | Delší přestávky (3–7 s) → historie verzí v Google Docs vypadá jako lidské psaní po částech | zapnuto, ~45 s |
 
 Všechno jde měnit i za běhu psaní. Tlačítko **📖 Tutoriál** v sidebaru
-vysvětluje k čemu co je, **⬆ Zkontrolovat aktualizace** porovná verzi
-s posledním GitHub releasem a nabídne stažení (vyžaduje nastavit
-`GITHUB_REPO` nahoře v `docs_writer.py`).
+vysvětluje k čemu co je (včetně toho, co je potřeba v macOS povolit),
+**⬆ Zkontrolovat aktualizace** porovná verzi s posledním GitHub releasem
+a nabídne stažení (vyžaduje nastavit `GITHUB_REPO` nahoře v
+`docs_writer.py`).
+
+V sekci **NASTAVENÍ** jde přepnout jazyk celé aplikace – čeština,
+angličtina, němčina. Jazyk i vlastní zkratky se ukládají do
+`~/Library/Application Support/Docs Writer/settings.json`.
 
 ---
 
@@ -92,7 +100,13 @@ Při prvním spuštění macOS pravděpodobně zablokuje simulaci kláves. Je po
 
 **Nastavení → Soukromí a zabezpečení → Zpřístupnění → přidej Terminal (nebo .app)**
 
-Bez toho se okno otevře, ale žádné klávesy se neodešlou. Pro globální zkratky (⌃⇧V, ESC) může macOS chtít i **Sledování vstupu** (Input Monitoring).
+Bez toho se okno otevře, ale žádné klávesy se neodešlou – aplikace na to
+při Startu upozorní dialogem. Pro globální zkratky (⌃⇧V, ESC) může macOS
+chtít i **Sledování vstupu** (Input Monitoring).
+
+> Po každém novém buildu `.app` bere macOS aplikaci jako novou – starý
+> záznam v Zpřístupnění smaž tlačítkem **−** a přidej aplikaci znovu
+> přes **+**.
 
 ---
 

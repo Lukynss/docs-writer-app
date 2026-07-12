@@ -69,6 +69,446 @@ T_PRI       = "#F2F2F7"
 T_SEC       = "#8E8E93"
 T_TER       = "#48484A"
 
+# ── Uživatelské nastavení (jazyk + zkratky, vedle license.json) ───────────────
+CONFIG_DIR  = os.path.expanduser("~/Library/Application Support/Docs Writer")
+CONFIG_PATH = os.path.join(CONFIG_DIR, "settings.json")
+
+DEFAULT_HOTKEY_TOGGLE = "<ctrl>+<shift>+v"
+DEFAULT_HOTKEY_STOP   = "<esc>"
+
+
+def _load_settings() -> dict:
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_settings(cfg: dict):
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+# ── Lokalizace ────────────────────────────────────────────────────────────────
+# tr(key) vrací text v aktuálním jazyce; chybějící klíč spadne na češtinu.
+
+LANGUAGES = {"cs": "Čeština", "en": "English", "de": "Deutsch"}
+
+STRINGS = {
+    "cs": {
+        "sec_speed":     "RYCHLOST",
+        "sec_style":     "STYL PSANÍ",
+        "sl_jitter":     "Rozptyl úderů",
+        "sl_sentence":   "Pauza po větě",
+        "sl_thinking":   "Zamyšlení",
+        "sl_typos":      "Překlepy",
+        "off":           "vypnuto",
+        "sec_history":   "HISTORIE DOKUMENTU",
+        "rev_breaks":    "Revizní pauzy",
+        "rev_hint":      "Delší přestávky (~3–7 s) rozsekají\nhistorii verzí jako u člověka.",
+        "sl_rev_every":  "Zhruba každých",
+        "sec_settings":  "NASTAVENÍ",
+        "lang_label":    "Jazyk",
+        "sec_hotkeys":   "KLÁVESOVÉ ZKRATKY",
+        "hk_toggle":     "Start / pauza",
+        "hk_stop":       "Stop",
+        "hk_press":      "Stiskni zkratku…",
+        "cd_switch":     "Přepni do cílové aplikace!",
+        "btn_tutorial":  "📖  Tutoriál",
+        "btn_updates":   "⬆  Zkontrolovat aktualizace",
+        "acc_on":        "Accessibility povoleno",
+        "new_session":   "Nová session",
+        "badge_ready":   "READY",
+        "badge_typing":  "TYPING",
+        "badge_break":   "PŘESTÁVKA ✍",
+        "badge_paused":  "PAUSED",
+        "badge_done":    "HOTOVO ✓",
+        "badge_stopped": "ZASTAVENO",
+        "badge_perm":    "CHYBÍ OPRÁVNĚNÍ",
+        "badge_in":      "Za {n}s…",
+        "btn_stop":      "Stop",
+        "btn_start":     "Start",
+        "btn_pause":     "Pauza",
+        "btn_resume":    "Pokračovat",
+        "src_hdr":       "ZDROJ",
+        "out_hdr":       "LIVE OUTPUT",
+        "chars_zero":    "0 znaků",
+        "chars_fmt":     "{c} znaků · {w} slov",
+        "ph_src":        "Vlož text sem…",
+        "ph_out":        "Sem se bude zobrazovat psaný text…",
+        "hint_bar":      "{toggle} start/pauza   ·   {stop} stop",
+        "upd_checking":  "Kontroluji…",
+        "upd_fail":      "Nepodařilo se ověřit (je nastavené GITHUB_REPO?)",
+        "upd_download":  "⬆  Stáhnout v{v}",
+        "upd_new":       "Je k dispozici nová verze!",
+        "upd_latest":    "Máš nejnovější verzi ✓ (v{v})",
+        "warn_title":    "Chybí oprávnění Zpřístupnění",
+        "warn_body":     "macOS blokuje simulované klávesy — nic by se "
+                         "nenapsalo.\n\nPovol Docs Writer v: Nastavení → "
+                         "Soukromí a zabezpečení → Zpřístupnění.\n\nPozor: po "
+                         "každé aktualizaci aplikace je potřeba starý záznam "
+                         "ze seznamu smazat (−) a aplikaci přidat znovu (+).",
+        "tut_title":     "Tutoriál — Docs Writer",
+        "tut_h_what":    "K čemu Docs Writer je",
+        "tut_p_what":    "Vloží se mu text a on ho „napíše“ do jakékoliv "
+                         "aplikace — Google Docs, Word, Notion, prohlížeč… — "
+                         "znak po znaku, jako by ho psal člověk. Náhodné "
+                         "prodlevy, pauzy po větách, zamyšlení i občasné "
+                         "překlepy, které si sám opraví backspacem.",
+        "tut_h_perm":    "Co musíš povolit (macOS)",
+        "tut_p_perm":    "Bez těchto oprávnění se okno otevře, ale nic se "
+                         "nenapíše:\n\n"
+                         "1.  Zpřístupnění — posílání kláves.\n"
+                         "     Nastavení → Soukromí a zabezpečení → "
+                         "Zpřístupnění → tlačítkem + přidej Docs Writer "
+                         "a zapni přepínač.\n"
+                         "2.  Sledování vstupu — globální zkratky ({toggle}, "
+                         "{stop}).\n"
+                         "     Nastavení → Soukromí a zabezpečení → Sledování "
+                         "vstupu → povol Docs Writer.\n\n"
+                         "Po aktualizaci aplikace bere macOS aplikaci jako "
+                         "novou — starý záznam smaž tlačítkem − a přidej ji "
+                         "znovu přes +.\n\n"
+                         "Při spouštění ze zdrojáku se povoluje Terminál "
+                         "(nebo IDE), ne Docs Writer.",
+        "tut_h_use":     "Jak to použít",
+        "tut_p_use":     "1.  Vlož text do levého pole ZDROJ.\n"
+                         "2.  Klikni Start (nebo zmáčkni {toggle} — funguje "
+                         "odkudkoliv).\n"
+                         "3.  Během 4sekundového odpočtu klikni do cílového "
+                         "okna.\n"
+                         "4.  Sleduj průběh v pravém panelu LIVE OUTPUT.\n"
+                         "5.  {toggle} = pauza / pokračovat, {stop} nebo Stop "
+                         "= konec.",
+        "tut_h_style":   "Styl psaní (sidebar)",
+        "tut_p_style":   "•  WPM — rychlost psaní ve slovech za minutu.\n"
+                         "•  Rozptyl úderů — jak moc se liší tempo "
+                         "jednotlivých kláves. 0 % = robot, 90 % = hodně "
+                         "nevyrovnané psaní.\n"
+                         "•  Pauza po větě — základní délka zastavení po "
+                         "tečce, čárce a novém odstavci.\n"
+                         "•  Zamyšlení — šance, že se před slovem na chvíli "
+                         "zastaví (0.5–1.8 s), jako když člověk přemýšlí co "
+                         "dál.\n"
+                         "•  Překlepy — šance na úder vedlejší klávesy s "
+                         "okamžitou opravou. Nastav 0 pro vypnutí.",
+        "tut_h_rev":     "Revizní pauzy a historie dokumentu",
+        "tut_p_rev":     "Google Docs (i Word online) ukládá průběžně a z "
+                         "pauz ve psaní skládá historii verzí. Když se text "
+                         "„napíše“ jedním tahem bez přestávky, v historii to "
+                         "vypadá podezřele strojově.\n\nRevizní pauzy proto "
+                         "zhruba v nastaveném intervalu udělají delší "
+                         "přestávku (3–7 s) na hranici slova — dokument se "
+                         "uloží a historie pak vypadá jako přirozené lidské "
+                         "psaní po částech. Pro delší texty klidně nastav "
+                         "interval na 30–60 s.",
+        "tut_h_keys":    "Vlastní zkratky",
+        "tut_p_keys":    "V sidebaru v sekci KLÁVESOVÉ ZKRATKY klikni na "
+                         "tlačítko u akce a stiskni novou kombinaci — uloží "
+                         "se a platí hned, i globálně.",
+        "tut_h_tips":    "Tipy",
+        "tut_p_tips":    "•  Všechna nastavení jdou měnit i za běhu psaní.\n"
+                         "•  {stop} funguje globálně — nemusíš se přepínat "
+                         "zpátky.\n"
+                         "•  Diakritika a jakýkoliv jazyk fungují (znaky se "
+                         "posílají jako Unicode).",
+    },
+    "en": {
+        "sec_speed":     "SPEED",
+        "sec_style":     "TYPING STYLE",
+        "sl_jitter":     "Keystroke variance",
+        "sl_sentence":   "Sentence pause",
+        "sl_thinking":   "Thinking pauses",
+        "sl_typos":      "Typos",
+        "off":           "off",
+        "sec_history":   "DOCUMENT HISTORY",
+        "rev_breaks":    "Revision breaks",
+        "rev_hint":      "Longer breaks (~3–7 s) split the\nversion history like a human would.",
+        "sl_rev_every":  "Roughly every",
+        "sec_settings":  "SETTINGS",
+        "lang_label":    "Language",
+        "sec_hotkeys":   "KEYBOARD SHORTCUTS",
+        "hk_toggle":     "Start / pause",
+        "hk_stop":       "Stop",
+        "hk_press":      "Press a shortcut…",
+        "cd_switch":     "Switch to the target app!",
+        "btn_tutorial":  "📖  Tutorial",
+        "btn_updates":   "⬆  Check for updates",
+        "acc_on":        "Accessibility enabled",
+        "new_session":   "New session",
+        "badge_ready":   "READY",
+        "badge_typing":  "TYPING",
+        "badge_break":   "BREAK ✍",
+        "badge_paused":  "PAUSED",
+        "badge_done":    "DONE ✓",
+        "badge_stopped": "STOPPED",
+        "badge_perm":    "PERMISSION MISSING",
+        "badge_in":      "In {n}s…",
+        "btn_stop":      "Stop",
+        "btn_start":     "Start",
+        "btn_pause":     "Pause",
+        "btn_resume":    "Resume",
+        "src_hdr":       "SOURCE",
+        "out_hdr":       "LIVE OUTPUT",
+        "chars_zero":    "0 characters",
+        "chars_fmt":     "{c} characters · {w} words",
+        "ph_src":        "Paste your text here…",
+        "ph_out":        "Typed text will appear here…",
+        "hint_bar":      "{toggle} start/pause   ·   {stop} stop",
+        "upd_checking":  "Checking…",
+        "upd_fail":      "Could not check (is GITHUB_REPO set?)",
+        "upd_download":  "⬆  Download v{v}",
+        "upd_new":       "A new version is available!",
+        "upd_latest":    "You're up to date ✓ (v{v})",
+        "warn_title":    "Accessibility permission missing",
+        "warn_body":     "macOS is blocking simulated keystrokes — nothing "
+                         "would be typed.\n\nAllow Docs Writer in: System "
+                         "Settings → Privacy & Security → Accessibility.\n\n"
+                         "Note: after every app update you must remove the "
+                         "old entry (−) and add the app again (+).",
+        "tut_title":     "Tutorial — Docs Writer",
+        "tut_h_what":    "What Docs Writer does",
+        "tut_p_what":    "Paste in a text and it \"types\" it into any other "
+                         "application — Google Docs, Word, Notion, a "
+                         "browser… — character by character, like a human "
+                         "typist. Random delays, pauses after sentences, "
+                         "thinking breaks and occasional typos it fixes "
+                         "itself with backspace.",
+        "tut_h_perm":    "What you must allow (macOS)",
+        "tut_p_perm":    "Without these permissions the window opens but "
+                         "nothing gets typed:\n\n"
+                         "1.  Accessibility — sending keystrokes.\n"
+                         "     System Settings → Privacy & Security → "
+                         "Accessibility → add Docs Writer with + and enable "
+                         "the switch.\n"
+                         "2.  Input Monitoring — global shortcuts ({toggle}, "
+                         "{stop}).\n"
+                         "     System Settings → Privacy & Security → Input "
+                         "Monitoring → allow Docs Writer.\n\n"
+                         "After an app update macOS treats the app as new — "
+                         "remove the old entry with − and add it again "
+                         "with +.\n\n"
+                         "When running from source, grant the permission to "
+                         "Terminal (or your IDE), not Docs Writer.",
+        "tut_h_use":     "How to use it",
+        "tut_p_use":     "1.  Paste your text into the left SOURCE box.\n"
+                         "2.  Click Start (or press {toggle} — works from "
+                         "anywhere).\n"
+                         "3.  During the 4-second countdown click into the "
+                         "target window.\n"
+                         "4.  Watch the progress in the right LIVE OUTPUT "
+                         "panel.\n"
+                         "5.  {toggle} = pause / resume, {stop} or Stop = "
+                         "end.",
+        "tut_h_style":   "Typing style (sidebar)",
+        "tut_p_style":   "•  WPM — typing speed in words per minute.\n"
+                         "•  Keystroke variance — how much the per-key tempo "
+                         "varies. 0 % = robot, 90 % = very uneven typing.\n"
+                         "•  Sentence pause — base pause after a period, "
+                         "comma or new paragraph.\n"
+                         "•  Thinking pauses — chance of a short stop before "
+                         "a word (0.5–1.8 s), like a human thinking ahead.\n"
+                         "•  Typos — chance of hitting a neighbouring key "
+                         "with an instant fix. Set 0 to disable.",
+        "tut_h_rev":     "Revision breaks and document history",
+        "tut_p_rev":     "Google Docs (and Word online) saves continuously "
+                         "and builds the version history from pauses in "
+                         "typing. Text \"typed\" in one uninterrupted go "
+                         "looks suspiciously machine-like in the history."
+                         "\n\nRevision breaks therefore insert a longer "
+                         "pause (3–7 s) at a word boundary roughly at the "
+                         "configured interval — the document saves and the "
+                         "history looks like natural human writing in "
+                         "chunks. For longer texts feel free to set the "
+                         "interval to 30–60 s.",
+        "tut_h_keys":    "Custom shortcuts",
+        "tut_p_keys":    "In the sidebar under KEYBOARD SHORTCUTS click the "
+                         "button next to an action and press a new "
+                         "combination — it is saved and takes effect "
+                         "immediately, globally too.",
+        "tut_h_tips":    "Tips",
+        "tut_p_tips":    "•  All settings can be changed while typing is "
+                         "running.\n"
+                         "•  {stop} works globally — no need to switch back."
+                         "\n"
+                         "•  Diacritics and any language work (characters "
+                         "are sent as Unicode).",
+    },
+    "de": {
+        "sec_speed":     "TEMPO",
+        "sec_style":     "SCHREIBSTIL",
+        "sl_jitter":     "Anschlag-Streuung",
+        "sl_sentence":   "Satzpause",
+        "sl_thinking":   "Nachdenken",
+        "sl_typos":      "Tippfehler",
+        "off":           "aus",
+        "sec_history":   "DOKUMENTVERLAUF",
+        "rev_breaks":    "Revisionspausen",
+        "rev_hint":      "Längere Pausen (~3–7 s) teilen den\nVersionsverlauf wie bei einem Menschen.",
+        "sl_rev_every":  "Etwa alle",
+        "sec_settings":  "EINSTELLUNGEN",
+        "lang_label":    "Sprache",
+        "sec_hotkeys":   "TASTENKÜRZEL",
+        "hk_toggle":     "Start / Pause",
+        "hk_stop":       "Stopp",
+        "hk_press":      "Kürzel drücken…",
+        "cd_switch":     "Wechsle zur Ziel-App!",
+        "btn_tutorial":  "📖  Tutorial",
+        "btn_updates":   "⬆  Nach Updates suchen",
+        "acc_on":        "Bedienungshilfen erlaubt",
+        "new_session":   "Neue Session",
+        "badge_ready":   "BEREIT",
+        "badge_typing":  "TIPPT",
+        "badge_break":   "PAUSE ✍",
+        "badge_paused":  "PAUSIERT",
+        "badge_done":    "FERTIG ✓",
+        "badge_stopped": "GESTOPPT",
+        "badge_perm":    "BERECHTIGUNG FEHLT",
+        "badge_in":      "In {n}s…",
+        "btn_stop":      "Stopp",
+        "btn_start":     "Start",
+        "btn_pause":     "Pause",
+        "btn_resume":    "Weiter",
+        "src_hdr":       "QUELLE",
+        "out_hdr":       "LIVE OUTPUT",
+        "chars_zero":    "0 Zeichen",
+        "chars_fmt":     "{c} Zeichen · {w} Wörter",
+        "ph_src":        "Text hier einfügen…",
+        "ph_out":        "Der getippte Text erscheint hier…",
+        "hint_bar":      "{toggle} Start/Pause   ·   {stop} Stopp",
+        "upd_checking":  "Prüfe…",
+        "upd_fail":      "Prüfung fehlgeschlagen (ist GITHUB_REPO gesetzt?)",
+        "upd_download":  "⬆  v{v} herunterladen",
+        "upd_new":       "Eine neue Version ist verfügbar!",
+        "upd_latest":    "Du hast die neueste Version ✓ (v{v})",
+        "warn_title":    "Bedienungshilfen-Berechtigung fehlt",
+        "warn_body":     "macOS blockiert simulierte Tastenanschläge — es "
+                         "würde nichts getippt.\n\nErlaube Docs Writer in: "
+                         "Systemeinstellungen → Datenschutz & Sicherheit → "
+                         "Bedienungshilfen.\n\nHinweis: Nach jedem Update "
+                         "der App musst du den alten Eintrag entfernen (−) "
+                         "und die App neu hinzufügen (+).",
+        "tut_title":     "Tutorial — Docs Writer",
+        "tut_h_what":    "Wofür Docs Writer ist",
+        "tut_p_what":    "Füge einen Text ein und er wird in jede andere "
+                         "Anwendung „getippt“ — Google Docs, Word, Notion, "
+                         "Browser… — Zeichen für Zeichen, wie von einem "
+                         "Menschen. Zufällige Verzögerungen, Pausen nach "
+                         "Sätzen, Nachdenkpausen und gelegentliche "
+                         "Tippfehler, die er selbst mit Backspace "
+                         "korrigiert.",
+        "tut_h_perm":    "Was du erlauben musst (macOS)",
+        "tut_p_perm":    "Ohne diese Berechtigungen öffnet sich das Fenster, "
+                         "aber es wird nichts getippt:\n\n"
+                         "1.  Bedienungshilfen — Tasten senden.\n"
+                         "     Systemeinstellungen → Datenschutz & "
+                         "Sicherheit → Bedienungshilfen → Docs Writer mit + "
+                         "hinzufügen und Schalter aktivieren.\n"
+                         "2.  Eingabeüberwachung — globale Kürzel ({toggle}, "
+                         "{stop}).\n"
+                         "     Systemeinstellungen → Datenschutz & "
+                         "Sicherheit → Eingabeüberwachung → Docs Writer "
+                         "erlauben.\n\n"
+                         "Nach einem Update behandelt macOS die App als neu "
+                         "— alten Eintrag mit − entfernen und die App mit + "
+                         "neu hinzufügen.\n\n"
+                         "Beim Start aus dem Quellcode wird das Terminal "
+                         "(oder die IDE) berechtigt, nicht Docs Writer.",
+        "tut_h_use":     "So benutzt du es",
+        "tut_p_use":     "1.  Füge den Text links in das Feld QUELLE ein.\n"
+                         "2.  Klicke Start (oder drücke {toggle} — "
+                         "funktioniert überall).\n"
+                         "3.  Klicke während des 4-Sekunden-Countdowns in "
+                         "das Zielfenster.\n"
+                         "4.  Verfolge den Fortschritt rechts im Panel LIVE "
+                         "OUTPUT.\n"
+                         "5.  {toggle} = Pause / Weiter, {stop} oder Stopp = "
+                         "Ende.",
+        "tut_h_style":   "Schreibstil (Sidebar)",
+        "tut_p_style":   "•  WPM — Schreibtempo in Wörtern pro Minute.\n"
+                         "•  Anschlag-Streuung — wie stark das Tempo der "
+                         "einzelnen Tasten variiert. 0 % = Roboter, 90 % = "
+                         "sehr unregelmäßig.\n"
+                         "•  Satzpause — Grundpause nach Punkt, Komma und "
+                         "neuem Absatz.\n"
+                         "•  Nachdenken — Chance, vor einem Wort kurz "
+                         "anzuhalten (0,5–1,8 s), wie ein Mensch, der "
+                         "überlegt.\n"
+                         "•  Tippfehler — Chance auf eine Nachbartaste mit "
+                         "sofortiger Korrektur. 0 = deaktiviert.",
+        "tut_h_rev":     "Revisionspausen und Dokumentverlauf",
+        "tut_p_rev":     "Google Docs (auch Word online) speichert laufend "
+                         "und baut aus Schreibpausen den Versionsverlauf. "
+                         "Wird der Text in einem Zug „getippt“, sieht der "
+                         "Verlauf verdächtig maschinell aus.\n\n"
+                         "Revisionspausen machen deshalb etwa im "
+                         "eingestellten Intervall eine längere Pause "
+                         "(3–7 s) an einer Wortgrenze — das Dokument "
+                         "speichert und der Verlauf sieht aus wie "
+                         "natürliches menschliches Schreiben in Etappen. "
+                         "Für längere Texte ruhig 30–60 s einstellen.",
+        "tut_h_keys":    "Eigene Tastenkürzel",
+        "tut_p_keys":    "Klicke in der Sidebar unter TASTENKÜRZEL auf die "
+                         "Taste neben einer Aktion und drücke eine neue "
+                         "Kombination — sie wird gespeichert und gilt "
+                         "sofort, auch global.",
+        "tut_h_tips":    "Tipps",
+        "tut_p_tips":    "•  Alle Einstellungen lassen sich auch während "
+                         "des Tippens ändern.\n"
+                         "•  {stop} funktioniert global — kein Zurückwechseln "
+                         "nötig.\n"
+                         "•  Diakritika und jede Sprache funktionieren "
+                         "(Zeichen werden als Unicode gesendet).",
+    },
+}
+
+_lang = "cs"
+
+
+def tr(key: str) -> str:
+    return STRINGS.get(_lang, {}).get(key) or STRINGS["cs"].get(key, key)
+
+
+# ── Klávesové zkratky (pynput spec ↔ zobrazení) ───────────────────────────────
+
+_MOD_KEYS = {
+    keyboard.Key.ctrl: "ctrl",  keyboard.Key.ctrl_l: "ctrl",  keyboard.Key.ctrl_r: "ctrl",
+    keyboard.Key.shift: "shift", keyboard.Key.shift_l: "shift", keyboard.Key.shift_r: "shift",
+    keyboard.Key.alt: "alt",   keyboard.Key.alt_l: "alt",   keyboard.Key.alt_r: "alt",
+    keyboard.Key.alt_gr: "alt",
+    keyboard.Key.cmd: "cmd",   keyboard.Key.cmd_l: "cmd",   keyboard.Key.cmd_r: "cmd",
+}
+
+_MOD_SYMBOLS = {"<cmd>": "⌘", "<ctrl>": "⌃", "<alt>": "⌥", "<shift>": "⇧"}
+
+
+def _valid_hotkey(spec: str) -> bool:
+    try:
+        keyboard.HotKey.parse(spec)
+        return True
+    except Exception:
+        return False
+
+
+def _hotkey_label(spec: str) -> str:
+    """'<ctrl>+<shift>+v' → '⌃⇧V', '<esc>' → 'ESC'."""
+    out = ""
+    for part in spec.split("+"):
+        if part in _MOD_SYMBOLS:
+            out += _MOD_SYMBOLS[part]
+        elif part.startswith("<"):
+            out += part[1:-1].upper()
+        else:
+            out += part.upper()
+    return out
+
+
 # ── Klávesová simulace (Quartz) ───────────────────────────────────────────────
 STARTUP_DELAY = 4
 
@@ -301,20 +741,131 @@ class DocsWriterApp(ctk.CTk):
         self._tut_win     = None
         self._update_url  = None
 
+        # Uložené nastavení (jazyk + zkratky)
+        global _lang
+        self._settings = _load_settings()
+        if self._settings.get("language") in LANGUAGES:
+            _lang = self._settings["language"]
+        self._hk = {"toggle": DEFAULT_HOTKEY_TOGGLE, "stop": DEFAULT_HOTKEY_STOP}
+        for which in ("toggle", "stop"):
+            saved = self._settings.get(f"hotkey_{which}")
+            if isinstance(saved, str) and _valid_hotkey(saved):
+                self._hk[which] = saved
+        self._capture_listener = None
+
         self._layout()
         self._build_sidebar()
         self._build_main()
 
         # Globální zkratky fungují i když je fokus v cílové aplikaci
         _prime_keycode_context()   # TIS* jen z hlavního vlákna, viz nahoře
+        self._hotkeys = None
+        self._start_hotkeys()
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    # ── Globální zkratky ─────────────────────────────────────────────────────
+
+    def _start_hotkeys(self):
+        if self._hotkeys is not None:
+            self._hotkeys.stop()
         self._hotkeys = keyboard.GlobalHotKeys({
-            "<esc>":            lambda: self.after(0, self._on_stop),
-            "<ctrl>+<shift>+v": lambda: self.after(0, self._on_toggle),
+            self._hk["stop"]:   lambda: self.after(0, self._on_stop),
+            self._hk["toggle"]: lambda: self.after(0, self._on_toggle),
         })
         self._hotkeys.daemon = True
         self._hotkeys.start()
 
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
+    def _capture_hotkey(self, which: str):
+        """Po kliknutí na tlačítko zkratky nahraje další stisknutou kombinaci."""
+        if self._capture_listener is not None:
+            return
+        self._hk_btns[which].configure(text=tr("hk_press"))
+        self._hotkeys.stop()   # aby nahrávaná kombinace nespustila akci
+        self._hotkeys = None
+
+        mods = set()
+
+        def on_press(key):
+            mod = _MOD_KEYS.get(key)
+            if mod:
+                mods.add(mod)
+                return None
+            k = listener.canonical(key)
+            if isinstance(k, keyboard.KeyCode) and k.char and k.char.strip():
+                token = k.char.lower()
+            elif isinstance(key, keyboard.Key):
+                token = f"<{key.name}>"
+            else:
+                return None   # neidentifikovatelná klávesa — čekat dál
+            parts = [f"<{m}>" for m in ("cmd", "ctrl", "alt", "shift")
+                     if m in mods]
+            spec = "+".join(parts + [token])
+            self.after(0, lambda: self._apply_hotkey(which, spec))
+            return False      # ukončí listener
+
+        def on_release(key):
+            mods.discard(_MOD_KEYS.get(key))
+
+        listener = keyboard.Listener(on_press=on_press, on_release=on_release)
+        self._capture_listener = listener
+        listener.start()
+
+    def _apply_hotkey(self, which: str, spec: str):
+        self._capture_listener = None
+        other = self._hk["stop" if which == "toggle" else "toggle"]
+        if _valid_hotkey(spec) and spec != other:
+            self._hk[which] = spec
+            self._settings[f"hotkey_{which}"] = spec
+            _save_settings(self._settings)
+        self._start_hotkeys()
+        self._hk_btns[which].configure(text=_hotkey_label(self._hk[which]))
+        self._refresh_hotkey_labels()
+
+    def _refresh_hotkey_labels(self):
+        tg = _hotkey_label(self._hk["toggle"])
+        if self.engine.busy:
+            key = "btn_pause" if self.engine.status != "paused" else "btn_resume"
+        else:
+            key = "btn_start"
+        self._start_btn.configure(text=f"{tr(key)}  {tg}")
+        self._hint_lbl.configure(text=tr("hint_bar").format(
+            toggle=tg, stop=_hotkey_label(self._hk["stop"])))
+
+    # ── Jazyk ────────────────────────────────────────────────────────────────
+
+    def _on_language(self, display_name: str):
+        global _lang
+        code = {v: k for k, v in LANGUAGES.items()}.get(display_name, _lang)
+        if code == _lang:
+            return
+        if self.engine.busy:   # za běhu se UI nepřestavuje
+            self._lang_menu.set(LANGUAGES[_lang])
+            return
+        _lang = code
+        self._settings["language"] = code
+        _save_settings(self._settings)
+        self._rebuild_ui()
+
+    def _rebuild_ui(self):
+        """Zahodí a znovu postaví všechny widgety v aktuálním jazyce."""
+        src = "" if self._ph_src else self._src.get("0.0", "end-1c")
+        if self._tut_win is not None and self._tut_win.winfo_exists():
+            self._tut_win.destroy()
+        self._tut_win     = None
+        self._badge_cache = None
+        self._update_url  = None
+        for w in self.winfo_children():
+            w.destroy()
+        self._layout()
+        self._build_sidebar()
+        self._build_main()
+        if src.strip():
+            self._src.delete("0.0", "end")
+            self._src.insert("0.0", src)
+            self._src.configure(text_color=T_PRI)
+            self._ph_src = False
+            self._update_src_count()
 
     # ── Layout mřížka ────────────────────────────────────────────────────────
 
@@ -365,36 +916,38 @@ class DocsWriterApp(ctk.CTk):
                                     scrollbar_button_hover_color="#5A5A5E")
         sc.pack(fill="both", expand=True)
 
-        _lbl(sc, "RYCHLOST", padx=8)
+        e = self.engine   # init hodnoty z enginu — přežijí přestavbu UI
+
+        _lbl(sc, tr("sec_speed"), padx=8)
         self._param_slider(
-            sc, "WPM", 60, 480, 180, 42,
+            sc, "WPM", 60, 480, e.wpm, 42,
             lambda v: str(int(v)),
             lambda v: setattr(self.engine, "wpm", int(v)))
 
         _div_in(sc)
-        _lbl(sc, "STYL PSANÍ", padx=8)
+        _lbl(sc, tr("sec_style"), padx=8)
         self._param_slider(
-            sc, "Rozptyl úderů", 0, 90, 45, 18,
+            sc, tr("sl_jitter"), 0, 90, round(e.jitter * 100), 18,
             lambda v: f"{int(v)} %",
             lambda v: setattr(self.engine, "jitter", v / 100))
         self._param_slider(
-            sc, "Pauza po větě", 0, 200, 60, 40,
+            sc, tr("sl_sentence"), 0, 200, round(e.sentence_pause * 100), 40,
             lambda v: f"{v / 100:.1f} s",
             lambda v: setattr(self.engine, "sentence_pause", v / 100))
         self._param_slider(
-            sc, "Zamyšlení", 0, 20, 6, 20,
+            sc, tr("sl_thinking"), 0, 20, round(e.thinking_chance * 100), 20,
             lambda v: f"{int(v)} %",
             lambda v: setattr(self.engine, "thinking_chance", v / 100))
         self._param_slider(
-            sc, "Překlepy", 0, 8, 2, 16,
-            lambda v: f"{v:.1f} %" if v else "vypnuto",
+            sc, tr("sl_typos"), 0, 8, e.typo_chance * 100, 16,
+            lambda v: f"{v:.1f} %" if v else tr("off"),
             lambda v: setattr(self.engine, "typo_chance", v / 100))
 
         _div_in(sc)
-        _lbl(sc, "HISTORIE DOKUMENTU", padx=8)
+        _lbl(sc, tr("sec_history"), padx=8)
         rev_row = ctk.CTkFrame(sc, fg_color="transparent")
         rev_row.pack(fill="x", padx=8, pady=(6, 2))
-        ctk.CTkLabel(rev_row, text="Revizní pauzy",
+        ctk.CTkLabel(rev_row, text=tr("rev_breaks"),
                      font=ctk.CTkFont(size=12), text_color=T_SEC).pack(side="left")
         self._rev_sw = ctk.CTkSwitch(rev_row, text="",
                                      onvalue=True, offvalue=False,
@@ -404,15 +957,51 @@ class DocsWriterApp(ctk.CTk):
                                      command=lambda: setattr(
                                          self.engine, "rev_breaks",
                                          bool(self._rev_sw.get())))
-        self._rev_sw.select()
+        self._rev_sw.select() if e.rev_breaks else self._rev_sw.deselect()
         self._rev_sw.pack(side="right")
-        ctk.CTkLabel(sc, text="Delší přestávky (~3–7 s) rozsekají\nhistorii verzí jako u člověka.",
+        ctk.CTkLabel(sc, text=tr("rev_hint"),
                      font=ctk.CTkFont(size=10), text_color=T_TER,
                      justify="left").pack(anchor="w", padx=8, pady=(0, 4))
         self._param_slider(
-            sc, "Zhruba každých", 15, 180, 45, 33,
+            sc, tr("sl_rev_every"), 15, 180, e.rev_interval, 33,
             lambda v: f"{int(v)} s",
             lambda v: setattr(self.engine, "rev_interval", int(v)))
+
+        _div_in(sc)
+        _lbl(sc, tr("sec_hotkeys"), padx=8)
+        self._hk_btns = {}
+        for which in ("toggle", "stop"):
+            hk_row = ctk.CTkFrame(sc, fg_color="transparent")
+            hk_row.pack(fill="x", padx=8, pady=(6, 2))
+            ctk.CTkLabel(hk_row, text=tr(f"hk_{which}"),
+                         font=ctk.CTkFont(size=12),
+                         text_color=T_SEC).pack(side="left")
+            btn = ctk.CTkButton(hk_row, text=_hotkey_label(self._hk[which]),
+                                width=92, height=24, corner_radius=6,
+                                fg_color="#3A3A3C", hover_color="#4A4A4E",
+                                text_color=T_PRI,
+                                font=ctk.CTkFont(size=11, family="Menlo"),
+                                command=lambda w=which: self._capture_hotkey(w))
+            btn.pack(side="right")
+            self._hk_btns[which] = btn
+
+        _div_in(sc)
+        _lbl(sc, tr("sec_settings"), padx=8)
+        lang_row = ctk.CTkFrame(sc, fg_color="transparent")
+        lang_row.pack(fill="x", padx=8, pady=(6, 4))
+        ctk.CTkLabel(lang_row, text=tr("lang_label"),
+                     font=ctk.CTkFont(size=12),
+                     text_color=T_SEC).pack(side="left")
+        self._lang_menu = ctk.CTkOptionMenu(
+            lang_row, values=list(LANGUAGES.values()),
+            width=110, height=24, corner_radius=6,
+            fg_color="#3A3A3C", button_color="#3A3A3C",
+            button_hover_color="#4A4A4E",
+            dropdown_fg_color=SIDEBAR_BG,
+            font=ctk.CTkFont(size=11),
+            command=self._on_language)
+        self._lang_menu.set(LANGUAGES[_lang])
+        self._lang_menu.pack(side="right")
 
         # Pevná spodní část
         _div(sb)
@@ -423,7 +1012,7 @@ class DocsWriterApp(ctk.CTk):
         self._cd_frame.pack_forget()  # skryté
 
         ctk.CTkLabel(self._cd_frame,
-                     text="Přepni do cílové aplikace!",
+                     text=tr("cd_switch"),
                      font=ctk.CTkFont(size=11, weight="bold"),
                      text_color="white").pack(pady=(10, 2))
         self._cd_num = ctk.CTkLabel(self._cd_frame, text=str(STARTUP_DELAY),
@@ -434,14 +1023,14 @@ class DocsWriterApp(ctk.CTk):
         btns = ctk.CTkFrame(sb, fg_color="transparent")
         btns.pack(fill="x", padx=16, pady=(10, 4))
 
-        ctk.CTkButton(btns, text="📖  Tutoriál",
+        ctk.CTkButton(btns, text=tr("btn_tutorial"),
                       height=30, corner_radius=8,
                       fg_color="#3A3A3C", hover_color="#4A4A4E",
                       text_color=T_PRI, anchor="w",
                       font=ctk.CTkFont(size=12),
                       command=self._open_tutorial).pack(fill="x", pady=(0, 6))
 
-        self._upd_btn = ctk.CTkButton(btns, text="⬆  Zkontrolovat aktualizace",
+        self._upd_btn = ctk.CTkButton(btns, text=tr("btn_updates"),
                                       height=30, corner_radius=8,
                                       fg_color="#3A3A3C", hover_color="#4A4A4E",
                                       text_color=T_PRI, anchor="w",
@@ -459,7 +1048,7 @@ class DocsWriterApp(ctk.CTk):
         acc.pack(fill="x", padx=16, pady=8)
         ctk.CTkLabel(acc, text="●", text_color=SUCCESS,
                      font=ctk.CTkFont(size=10)).pack(side="left")
-        ctk.CTkLabel(acc, text="Accessibility povoleno",
+        ctk.CTkLabel(acc, text=tr("acc_on"),
                      font=ctk.CTkFont(size=11), text_color=T_SEC).pack(side="left", padx=(6, 0))
 
     def _param_slider(self, parent, title, frm, to, init, steps, fmt, setter):
@@ -500,10 +1089,10 @@ class DocsWriterApp(ctk.CTk):
 
         tb_l = ctk.CTkFrame(tb, fg_color="transparent")
         tb_l.pack(side="left", padx=18, fill="y")
-        ctk.CTkLabel(tb_l, text="Nová session",
+        ctk.CTkLabel(tb_l, text=tr("new_session"),
                      font=ctk.CTkFont(size=13, weight="bold"),
                      text_color=T_PRI).pack(side="left")
-        self._badge = ctk.CTkLabel(tb_l, text="  READY  ",
+        self._badge = ctk.CTkLabel(tb_l, text=f"  {tr('badge_ready')}  ",
                                     font=ctk.CTkFont(size=10, weight="bold"),
                                     text_color=T_SEC,
                                     fg_color="#3A3A3C",
@@ -513,7 +1102,7 @@ class DocsWriterApp(ctk.CTk):
         tb_r = ctk.CTkFrame(tb, fg_color="transparent")
         tb_r.pack(side="right", padx=18, fill="y")
 
-        self._stop_btn = ctk.CTkButton(tb_r, text="Stop",
+        self._stop_btn = ctk.CTkButton(tb_r, text=tr("btn_stop"),
                                         width=72, height=32, corner_radius=8,
                                         fg_color="#3A3A3C", hover_color="#4A4A4E",
                                         text_color=T_PRI,
@@ -521,7 +1110,8 @@ class DocsWriterApp(ctk.CTk):
                                         command=self._on_stop)
         self._stop_btn.pack(side="left", padx=(0, 8))
 
-        self._start_btn = ctk.CTkButton(tb_r, text="Start  ⌃⇧V",
+        start_text = f"{tr('btn_start')}  {_hotkey_label(self._hk['toggle'])}"
+        self._start_btn = ctk.CTkButton(tb_r, text=start_text,
                                          width=140, height=32, corner_radius=8,
                                          fg_color=ACCENT, hover_color="#3a52d4",
                                          text_color="white",
@@ -550,10 +1140,10 @@ class DocsWriterApp(ctk.CTk):
 
         src_hdr = ctk.CTkFrame(src_panel, fg_color="transparent")
         src_hdr.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 4))
-        ctk.CTkLabel(src_hdr, text="ZDROJ",
+        ctk.CTkLabel(src_hdr, text=tr("src_hdr"),
                      font=ctk.CTkFont(size=10, weight="bold"),
                      text_color=T_TER).pack(side="left")
-        self._src_count = ctk.CTkLabel(src_hdr, text="0 znaků",
+        self._src_count = ctk.CTkLabel(src_hdr, text=tr("chars_zero"),
                                         font=ctk.CTkFont(size=10, family="Menlo"),
                                         text_color=T_TER)
         self._src_count.pack(side="right")
@@ -578,7 +1168,7 @@ class DocsWriterApp(ctk.CTk):
 
         out_hdr = ctk.CTkFrame(out_panel, fg_color="transparent")
         out_hdr.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 4))
-        ctk.CTkLabel(out_hdr, text="LIVE OUTPUT",
+        ctk.CTkLabel(out_hdr, text=tr("out_hdr"),
                      font=ctk.CTkFont(size=10, weight="bold"),
                      text_color=T_TER).pack(side="left")
         self._char_lbl = ctk.CTkLabel(out_hdr, text="0 / 0",
@@ -627,14 +1217,19 @@ class DocsWriterApp(ctk.CTk):
                                       text_color=T_SEC)
         self._eta_lbl.pack(side="left")
 
-        ctk.CTkLabel(si, text="⌃⇧V start/pauza   ·   ESC stop",
-                     font=ctk.CTkFont(size=10, family="Menlo"),
-                     text_color=T_TER).pack(side="right")
+        self._hint_lbl = ctk.CTkLabel(
+            si,
+            text=tr("hint_bar").format(
+                toggle=_hotkey_label(self._hk["toggle"]),
+                stop=_hotkey_label(self._hk["stop"])),
+            font=ctk.CTkFont(size=10, family="Menlo"),
+            text_color=T_TER)
+        self._hint_lbl.pack(side="right")
 
     # ── Placeholders ─────────────────────────────────────────────────────────
 
     def _init_src_placeholder(self):
-        self._src.insert("0.0", "Vlož text sem…")
+        self._src.insert("0.0", tr("ph_src"))
         self._src.configure(text_color=T_TER)
         self._ph_src = True
         self._src.bind("<FocusIn>",  self._src_in)
@@ -649,23 +1244,24 @@ class DocsWriterApp(ctk.CTk):
     def _src_out(self, _):
         if not self._src.get("0.0", "end-1c").strip():
             self._src.delete("0.0", "end")
-            self._src.insert("0.0", "Vlož text sem…")
+            self._src.insert("0.0", tr("ph_src"))
             self._src.configure(text_color=T_TER)
             self._ph_src = True
         self._update_src_count()
 
     def _init_out_placeholder(self):
         self._out.configure(state="normal")
-        self._out.insert("0.0", "Sem se bude zobrazovat psaný text…")
+        self._out.insert("0.0", tr("ph_out"))
         self._out.configure(state="disabled", text_color=T_TER)
 
     def _update_src_count(self):
         if self._ph_src:
-            self._src_count.configure(text="0 znaků")
+            self._src_count.configure(text=tr("chars_zero"))
             return
         text  = self._src.get("0.0", "end-1c")
         words = len(text.split())
-        self._src_count.configure(text=f"{len(text)} znaků · {words} slov")
+        self._src_count.configure(
+            text=tr("chars_fmt").format(c=len(text), w=words))
 
     # ── Akce ─────────────────────────────────────────────────────────────────
 
@@ -736,22 +1332,17 @@ class DocsWriterApp(ctk.CTk):
         if not text.strip():
             return
         if not _accessibility_ok():
-            self._badge_set("CHYBÍ OPRÁVNĚNÍ", WARN, "#2e230d")
-            messagebox.showwarning(
-                "Chybí oprávnění Zpřístupnění",
-                "macOS blokuje simulované klávesy — nic by se nenapsalo.\n\n"
-                "Povol Docs Writer v: Nastavení → Soukromí a zabezpečení "
-                "→ Zpřístupnění.\n\n"
-                "Pozor: po každém novém sestavení .app je potřeba starý "
-                "záznam ze seznamu smazat (−) a aplikaci přidat znovu (+).",
-                parent=self)
+            self._badge_set(tr("badge_perm"), WARN, "#2e230d")
+            messagebox.showwarning(tr("warn_title"), tr("warn_body"),
+                                   parent=self)
             return
 
         self._source_text = text
         self._ui_pos      = 0
 
         self._src.configure(state="disabled")
-        self._start_btn.configure(text="Pauza  ⌃⇧V")
+        self._start_btn.configure(
+            text=f"{tr('btn_pause')}  {_hotkey_label(self._hk['toggle'])}")
 
         # Vyčistit output
         self._out.configure(state="normal")
@@ -769,10 +1360,9 @@ class DocsWriterApp(ctk.CTk):
         if not self.engine.busy:
             return
         paused = self.engine.toggle_pause()
-        if paused:
-            self._start_btn.configure(text="Pokračovat  ⌃⇧V")
-        else:
-            self._start_btn.configure(text="Pauza  ⌃⇧V")
+        key = "btn_resume" if paused else "btn_pause"
+        self._start_btn.configure(
+            text=f"{tr(key)}  {_hotkey_label(self._hk['toggle'])}")
 
     def _on_stop(self):
         if self.engine.busy:
@@ -791,14 +1381,15 @@ class DocsWriterApp(ctk.CTk):
         if st == "countdown":
             self._cd_frame.pack(fill="x", padx=16, pady=10)
             self._cd_num.configure(text=str(e.countdown))
-            self._badge_set(f"Za {e.countdown}s…", WARN, "#3d2e0a")
+            self._badge_set(tr("badge_in").format(n=e.countdown),
+                            WARN, "#3d2e0a")
         elif st == "typing":
             self._cd_frame.pack_forget()
-            self._badge_set("TYPING", ACCENT, ACCENT_DIM)
+            self._badge_set(tr("badge_typing"), ACCENT, ACCENT_DIM)
         elif st == "break":
-            self._badge_set("PŘESTÁVKA ✍", WARN, "#3d2e0a")
+            self._badge_set(tr("badge_break"), WARN, "#3d2e0a")
         elif st == "paused":
-            self._badge_set("PAUSED", T_SEC, BORDER)
+            self._badge_set(tr("badge_paused"), T_SEC, BORDER)
 
         # Dávkový zápis nově napsaných znaků do live outputu
         if e.pos > self._ui_pos:
@@ -827,15 +1418,16 @@ class DocsWriterApp(ctk.CTk):
     def _finish(self, result: str):
         self._cd_frame.pack_forget()
         self._src.configure(state="normal")
-        self._start_btn.configure(text="Start  ⌃⇧V")
+        self._start_btn.configure(
+            text=f"{tr('btn_start')}  {_hotkey_label(self._hk['toggle'])}")
         if result == "completed":
-            self._badge_set("HOTOVO ✓", SUCCESS, "#0d2e17")
+            self._badge_set(tr("badge_done"), SUCCESS, "#0d2e17")
             self._prog.set(1)
             self._prog.configure(progress_color=SUCCESS)
             self._pct_lbl.configure(text="100%")
             self._eta_lbl.configure(text="ETA 0s")
         else:
-            self._badge_set("ZASTAVENO", DANGER, "#2e0d0d")
+            self._badge_set(tr("badge_stopped"), DANGER, "#2e0d0d")
             self._prog.configure(progress_color=ACCENT)
 
     def _badge_set(self, text: str, fg: str, bg: str):
@@ -853,7 +1445,7 @@ class DocsWriterApp(ctk.CTk):
             return
 
         win = ctk.CTkToplevel(self)
-        win.title("Tutoriál — Docs Writer")
+        win.title(tr("tut_title"))
         win.geometry("560x640")
         win.configure(fg_color=BG)
         self._tut_win = win
@@ -874,50 +1466,11 @@ class DocsWriterApp(ctk.CTk):
                          text_color=T_SEC, wraplength=480,
                          justify="left").pack(anchor="w", padx=12, pady=(0, 4))
 
-        h("K čemu Docs Writer je")
-        p("Vloží se mu text a on ho „napíše“ do jakékoliv aplikace — Google Docs, "
-          "Word, Notion, prohlížeč… — znak po znaku, jako by ho psal člověk. "
-          "Náhodné prodlevy, pauzy po větách, zamyšlení i občasné překlepy, "
-          "které si sám opraví backspacem.")
-
-        h("Jak to použít")
-        p("1.  Vlož text do levého pole ZDROJ.\n"
-          "2.  Klikni Start (nebo zmáčkni ⌃⇧V — funguje odkudkoliv).\n"
-          "3.  Během 4sekundového odpočtu klikni do cílového okna.\n"
-          "4.  Sleduj průběh v pravém panelu LIVE OUTPUT.\n"
-          "5.  ⌃⇧V = pauza / pokračovat, ESC nebo Stop = konec.")
-
-        h("Styl psaní (sidebar)")
-        p("•  WPM — rychlost psaní ve slovech za minutu.\n"
-          "•  Rozptyl úderů — jak moc se liší tempo jednotlivých kláves. "
-          "0 % = robot, 90 % = hodně nevyrovnané psaní.\n"
-          "•  Pauza po větě — základní délka zastavení po tečce, čárce "
-          "a novém odstavci.\n"
-          "•  Zamyšlení — šance, že se před slovem na chvíli zastaví "
-          "(0.5–1.8 s), jako když člověk přemýšlí co dál.\n"
-          "•  Překlepy — šance na úder vedlejší klávesy s okamžitou opravou. "
-          "Nastav 0 pro vypnutí.")
-
-        h("Revizní pauzy a historie dokumentu")
-        p("Google Docs (i Word online) ukládá průběžně a z pauz ve psaní "
-          "skládá historii verzí. Když se text „napíše“ jedním tahem bez "
-          "přestávky, v historii to vypadá podezřele strojově.\n\n"
-          "Revizní pauzy proto zhruba v nastaveném intervalu udělají delší "
-          "přestávku (3–7 s) na hranici slova — dokument se uloží a historie "
-          "pak vypadá jako přirozené lidské psaní po částech. Pro delší texty "
-          "klidně nastav interval na 30–60 s.")
-
-        h("Když se nic nepíše")
-        p("macOS blokuje simulované klávesy, dokud aplikaci nepovolíš v:\n"
-          "Nastavení → Soukromí a zabezpečení → Zpřístupnění.\n"
-          "Pro globální zkratky může chtít i Sledování vstupu "
-          "(Input Monitoring).")
-
-        h("Tipy")
-        p("•  Všechna nastavení jdou měnit i za běhu psaní.\n"
-          "•  ESC funguje globálně — nemusíš se přepínat zpátky.\n"
-          "•  Diakritika a jakýkoliv jazyk fungují (znaky se posílají "
-          "jako Unicode).")
+        hotkeys = {"toggle": _hotkey_label(self._hk["toggle"]),
+                   "stop":   _hotkey_label(self._hk["stop"])}
+        for section in ("what", "perm", "use", "style", "rev", "keys", "tips"):
+            h(tr(f"tut_h_{section}"))
+            p(tr(f"tut_p_{section}").format(**hotkeys))
 
     # ── Aktualizace z GitHubu ────────────────────────────────────────────────
 
@@ -925,7 +1478,7 @@ class DocsWriterApp(ctk.CTk):
         if self._update_url:
             webbrowser.open(self._update_url)
             return
-        self._upd_lbl.configure(text="Kontroluji…", text_color=T_TER)
+        self._upd_lbl.configure(text=tr("upd_checking"), text_color=T_TER)
         threading.Thread(target=self._fetch_update, daemon=True).start()
 
     def _fetch_update(self):
@@ -940,19 +1493,18 @@ class DocsWriterApp(ctk.CTk):
             self.after(0, lambda: self._show_update(latest, newer, url))
         except Exception:
             self.after(0, lambda: self._upd_lbl.configure(
-                text="Nepodařilo se ověřit (je nastavené GITHUB_REPO?)",
-                text_color=WARN))
+                text=tr("upd_fail"), text_color=WARN))
 
     def _show_update(self, latest: str, newer: bool, url: str):
         if newer:
             self._update_url = url
-            self._upd_btn.configure(text=f"⬆  Stáhnout v{latest}",
+            self._upd_btn.configure(text=tr("upd_download").format(v=latest),
                                     fg_color=ACCENT, hover_color="#3a52d4",
                                     text_color="white")
-            self._upd_lbl.configure(text="Je k dispozici nová verze!",
+            self._upd_lbl.configure(text=tr("upd_new"),
                                     text_color=SUCCESS)
         else:
-            self._upd_lbl.configure(text=f"Máš nejnovější verzi ✓ (v{APP_VERSION})",
+            self._upd_lbl.configure(text=tr("upd_latest").format(v=APP_VERSION),
                                     text_color=SUCCESS)
 
 
