@@ -15,6 +15,8 @@ import customtkinter as ctk
 from pynput import keyboard
 import Quartz
 
+import licensing   # paywall — zatím vypnutý, viz PAYMENTS.md
+
 APP_VERSION = "3.1.0"
 GITHUB_REPO = "Lukynss/docs-writer-app"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -632,8 +634,62 @@ class DocsWriterApp(ctk.CTk):
         else:
             self._on_start()
 
+    # ── Licenční okno (objeví se jen se zapnutým paywallem, viz PAYMENTS.md) ──
+
+    def _open_license_window(self):
+        if getattr(self, "_lic_win", None) is not None and self._lic_win.winfo_exists():
+            self._lic_win.lift()
+            return
+        st  = licensing.get_state()
+        win = self._lic_win = ctk.CTkToplevel(self, fg_color=BG)
+        win.title("Docs Writer — licence")
+        win.geometry("440x280")
+        win.attributes("-topmost", True)
+
+        head = ("Zkušební doba vypršela" if st.status == "expired"
+                else f"Zkušební doba — zbývá {st.days_left} dní")
+        ctk.CTkLabel(win, text=head, font=ctk.CTkFont(size=17, weight="bold"),
+                     text_color=T_PRI).pack(pady=(24, 4))
+        if st.message:
+            ctk.CTkLabel(win, text=st.message, text_color=T_SEC).pack()
+
+        entry = ctk.CTkEntry(win, placeholder_text="Licenční klíč z Gumroadu",
+                             width=360)
+        entry.pack(pady=(18, 6))
+        info = ctk.CTkLabel(win, text="", text_color=T_SEC)
+        info.pack()
+
+        def do_activate():
+            key = entry.get().strip()
+            if not key:
+                return
+            info.configure(text="Ověřuji…", text_color=T_SEC)
+
+            def worker():
+                ok, msg = licensing.activate(key)
+
+                def done():
+                    info.configure(text=msg,
+                                   text_color=SUCCESS if ok else DANGER)
+                    if ok:
+                        win.after(1500, win.destroy)
+                self.after(0, done)
+            threading.Thread(target=worker, daemon=True).start()
+
+        ctk.CTkButton(win, text="Aktivovat", fg_color=ACCENT,
+                      hover_color=ACCENT_DIM, width=360,
+                      command=do_activate).pack(pady=(10, 6))
+        ctk.CTkButton(win, text="Koupit licenci", fg_color="transparent",
+                      border_width=1, border_color=BORDER, text_color=T_PRI,
+                      width=360,
+                      command=lambda: webbrowser.open(licensing.BUY_URL)
+                      ).pack()
+
     def _on_start(self):
         if self._ph_src:
+            return
+        if not licensing.allow_typing():
+            self._open_license_window()
             return
         text = self._src.get("0.0", "end-1c")
         if not text.strip():
@@ -923,5 +979,6 @@ def _set_dock_icon():
 
 if __name__ == "__main__":
     _set_dock_icon()
+    licensing.refresh_in_background()   # no-op, dokud je paywall vypnutý
     app = DocsWriterApp()
     app.mainloop()

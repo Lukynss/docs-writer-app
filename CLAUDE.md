@@ -33,11 +33,19 @@ abort, Start button doubles as Pause/Resume while typing.
 
 ```
 docs_writer.py   ← the whole app: theme constants, typing engine, UI (single file by design)
+licensing.py     ← future Gumroad paywall, dormant (LICENSING_ENABLED = False)
+PAYMENTS.md      ← paywall design + how to switch it on (Czech)
 setup.py         ← py2app build config only
 requirements.txt ← Python deps
 README.md        ← user-facing docs (in Czech)
 assets/          ← icon.icns (app icon used by py2app) + make_icon.py generator
 ```
+
+The app is free for now. The paywall is fully wired but off: the single gate
+is `licensing.allow_typing()` at the top of `DocsWriterApp._on_start()` —
+while `LICENSING_ENABLED` is `False` it always returns `True` and touches
+nothing (no network, no files). Everything about enabling it lives in
+`PAYMENTS.md`.
 
 The landing-page website lives in a separate repo:
 [Lukynss/docs-writer-web](https://github.com/Lukynss/docs-writer-web)
