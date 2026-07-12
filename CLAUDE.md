@@ -36,6 +36,7 @@ docs_writer.py   ← the whole app: theme constants, typing engine, UI (single f
 setup.py         ← py2app build config only
 requirements.txt ← Python deps
 README.md        ← user-facing docs (in Czech)
+assets/          ← icon.icns (app icon used by py2app) + make_icon.py generator
 ```
 
 The landing-page website lives in a separate repo:

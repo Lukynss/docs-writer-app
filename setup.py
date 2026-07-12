@@ -4,9 +4,11 @@ APP = ["docs_writer.py"]
 
 OPTIONS = {
     "argv_emulation": False,
+    "iconfile": "assets/icon.icns",
     "plist": {
         "CFBundleName": "Docs Writer",
-        "CFBundleShortVersionString": "1.0.0",
+        "CFBundleIdentifier": "net.svasek.docswriter",
+        "CFBundleShortVersionString": "3.1.0",
         "LSUIElement": False,
         "NSAppleEventsUsageDescription": (
             "Docs Writer needs accessibility access to simulate keyboard input."
