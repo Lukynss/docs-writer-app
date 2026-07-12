@@ -3,6 +3,7 @@
 # =============================================================================
 
 import json
+import os
 import threading
 import time
 import random
@@ -906,6 +907,21 @@ def _pipe(parent):
 
 # ── Spuštění ──────────────────────────────────────────────────────────────────
 
+def _set_dock_icon():
+    """Nastaví ikonu v Docku při běhu ze zdrojáku (v .app ji řeší icon.icns)."""
+    png = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "assets", "icon_1024.png")
+    if not os.path.exists(png):
+        return
+    try:
+        from AppKit import NSApplication, NSImage
+        NSApplication.sharedApplication().setApplicationIconImage_(
+            NSImage.alloc().initWithContentsOfFile_(png))
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
+    _set_dock_icon()
     app = DocsWriterApp()
     app.mainloop()
