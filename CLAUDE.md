@@ -1,0 +1,97 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## What this project is
+
+**Docs Writer** — a macOS desktop app that "types" pasted text into any other
+application (Word, Google Docs, browser…) character by character, simulating a
+human typist: variable per-key delays, longer pauses after punctuation and
+newlines, and occasional random "thinking" pauses mid-text.
+
+Typical flow: paste text → Start → 4-second countdown to switch to the target
+window → app types the text via synthetic keyboard events → ESC or Stop to
+abort, Start button doubles as Pause/Resume while typing.
+
+## Running
+
+```bash
+.venv/bin/python docs_writer.py
+```
+
+- Always run the `.py` file directly during development. `setup.py` is only
+  the py2app config for building a standalone `.app` (`.venv/bin/python
+  setup.py py2app` → output in `dist/`); code changes do NOT affect an already
+  built `.app`.
+- macOS only — keyboard simulation uses Quartz (`CGEventPost`), so it cannot
+  run on Windows/Linux.
+- Requires Accessibility permission: System Settings → Privacy & Security →
+  Accessibility → allow Terminal (or the built `.app`). Without it the window
+  opens but no keys are sent.
+
+## Files
+
+```
+docs_writer.py   ← the whole app: theme constants, typing engine, UI (single file by design)
+setup.py         ← py2app build config only
+requirements.txt ← Python deps
+README.md        ← user-facing docs (in Czech)
+```
+
+The landing-page website lives in a separate repo:
+[Lukynss/docs-writer-web](https://github.com/Lukynss/docs-writer-web)
+(local folder `../docs-writer-web` — `index.html` + `SETUP.md`). Its
+download/buy buttons are driven by the `CONFIG` object at the bottom of
+`index.html` and point at this repo's GitHub releases. `GITHUB_REPO` at the
+top of `docs_writer.py` powers the in-app update check.
+
+## Architecture of docs_writer.py
+
+Single file, three layers, top to bottom:
+
+1. **Theme constants + `_type_char()`** — dark-mode color palette and the
+   low-level key sender. `_type_char` posts Quartz keyboard events; `\n` and
+   `\t` use hardware keycodes (36, 48), everything else goes through
+   `CGEventKeyboardSetUnicodeString` so any Unicode (incl. Czech diacritics)
+   works.
+2. **`TypingEngine`** — runs on a background thread (`start(text)` spawns it).
+   Owns `_stop_flag` / `_pause_flag` (`threading.Event`) and exposes shared
+   state the UI reads by polling: `pos`, `total`, `countdown`, `status`
+   (`idle|countdown|typing|break|paused|completed|stopped`). All typing-style
+   parameters are plain attributes set live by the sidebar sliders: `wpm`,
+   `jitter` (per-key variance), `sentence_pause` (base pause after
+   punctuation/newlines), `thinking_chance` (pause before a word),
+   `typo_chance` (adjacent-QWERTY typo + backspace fix), and
+   `rev_breaks`/`rev_interval` — periodic 2.5–7 s "revision breaks" at word
+   boundaries so Google Docs version history segments like human writing.
+3. **`DocsWriterApp`** — CustomTkinter window (dark theme): sidebar with a
+   scrollable settings area (5 style sliders + revision-breaks switch),
+   Tutorial button (opens a `CTkToplevel` with Czech usage docs), and a
+   check-for-updates button (queries the GitHub releases API off-thread,
+   compares tags against `APP_VERSION`, turns into a download button when
+   newer). Source textbox card left, read-only live-output mirror right,
+   progress/ETA status bar. Global hotkeys via `pynput.keyboard.GlobalHotKeys`:
+   ESC = stop, ⌃⇧V = start/pause — both work when another app is focused.
+
+**Threading rule:** the engine thread never touches widgets and calls no UI
+callbacks. The UI polls engine state every `POLL_MS` (50 ms) in
+`DocsWriterApp._poll()` — the only place widgets are updated during a session.
+Hotkey callbacks arrive on the listener thread and must be marshalled with
+`self.after(0, ...)`.
+
+## Dependencies
+
+`customtkinter`, `pynput`, `pyobjc-framework-Quartz`, `py2app` (build only) —
+all listed in `requirements.txt`.
+
+## Keeping docs in sync
+
+When changing behavior (delays, settings, hotkeys), update `README.md` (Czech,
+user-facing) and this file to match.
+
+## Conventions
+
+- UI strings and code comments are in **Czech** — keep new UI text Czech.
+- Keep everything in the single `docs_writer.py` file unless it grows
+  significantly; match the existing section-header comment style
+  (`# ── Název ──…`).
