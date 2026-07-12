@@ -12,6 +12,7 @@ import urllib.request
 import webbrowser
 
 import tkinter as tk
+from tkinter import messagebox
 import customtkinter as ctk
 from pynput import keyboard
 import pynput._util.darwin
@@ -74,6 +75,18 @@ STARTUP_DELAY = 4
 _KEYCODE_RETURN    = 36
 _KEYCODE_TAB       = 48
 _KEYCODE_BACKSPACE = 51
+
+
+def _accessibility_ok() -> bool:
+    """True, pokud smí proces posílat klávesy (oprávnění Zpřístupnění).
+    Když oprávnění chybí, macOS zároveň aplikaci nabídne v nastavení."""
+    try:
+        from ApplicationServices import (AXIsProcessTrustedWithOptions,
+                                         kAXTrustedCheckOptionPrompt)
+        return bool(AXIsProcessTrustedWithOptions(
+            {kAXTrustedCheckOptionPrompt: True}))
+    except Exception:
+        return True   # když API není k dispozici, psaní neblokovat
 
 
 def _post_key(keycode: int = 0, char: str | None = None):
@@ -722,6 +735,17 @@ class DocsWriterApp(ctk.CTk):
         text = self._src.get("0.0", "end-1c")
         if not text.strip():
             return
+        if not _accessibility_ok():
+            self._badge_set("CHYBÍ OPRÁVNĚNÍ", WARN, "#2e230d")
+            messagebox.showwarning(
+                "Chybí oprávnění Zpřístupnění",
+                "macOS blokuje simulované klávesy — nic by se nenapsalo.\n\n"
+                "Povol Docs Writer v: Nastavení → Soukromí a zabezpečení "
+                "→ Zpřístupnění.\n\n"
+                "Pozor: po každém novém sestavení .app je potřeba starý "
+                "záznam ze seznamu smazat (−) a aplikaci přidat znovu (+).",
+                parent=self)
+            return
 
         self._source_text = text
         self._ui_pos      = 0
@@ -846,7 +870,7 @@ class DocsWriterApp(ctk.CTk):
 
         def p(text):
             ctk.CTkLabel(box, text=text,
-                         font=ctk.CTkFont(size=12.5),
+                         font=ctk.CTkFont(size=13),
                          text_color=T_SEC, wraplength=480,
                          justify="left").pack(anchor="w", padx=12, pady=(0, 4))
 
