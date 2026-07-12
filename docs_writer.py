@@ -2,6 +2,7 @@
 # DOCS WRITER — dark mode, moderní UI
 # =============================================================================
 
+import contextlib
 import json
 import os
 import threading
@@ -13,7 +14,33 @@ import webbrowser
 import tkinter as tk
 import customtkinter as ctk
 from pynput import keyboard
+import pynput._util.darwin
+import pynput.keyboard._darwin
 import Quartz
+
+# macOS 26 vyžaduje, aby se TIS* API (čtení rozložení klávesnice) volalo jen
+# z hlavního vlákna — jinak systém proces zabije (SIGTRAP v
+# dispatch_assert_queue). pynput je ale volá z vlákna listeneru, takže
+# rozložení načteme přes _prime_keycode_context() na hlavním vlákně (až po
+# vytvoření Tk okna — dřívější volání by inicializovalo NSApplication a
+# rozbilo Tk) a pynputu podstrčíme nakešovanou hodnotu.
+_KEYCODE_CONTEXT = None
+_ORIG_KEYCODE_CONTEXT = pynput._util.darwin.keycode_context
+
+
+def _prime_keycode_context():
+    global _KEYCODE_CONTEXT
+    with _ORIG_KEYCODE_CONTEXT() as ctx:
+        _KEYCODE_CONTEXT = ctx
+
+
+@contextlib.contextmanager
+def _cached_keycode_context():
+    yield _KEYCODE_CONTEXT
+
+
+pynput._util.darwin.keycode_context = _cached_keycode_context
+pynput.keyboard._darwin.keycode_context = _cached_keycode_context
 
 import licensing   # paywall — zatím vypnutý, viz PAYMENTS.md
 
@@ -266,6 +293,7 @@ class DocsWriterApp(ctk.CTk):
         self._build_main()
 
         # Globální zkratky fungují i když je fokus v cílové aplikaci
+        _prime_keycode_context()   # TIS* jen z hlavního vlákna, viz nahoře
         self._hotkeys = keyboard.GlobalHotKeys({
             "<esc>":            lambda: self.after(0, self._on_stop),
             "<ctrl>+<shift>+v": lambda: self.after(0, self._on_toggle),
@@ -978,7 +1006,10 @@ def _set_dock_icon():
 
 
 if __name__ == "__main__":
-    _set_dock_icon()
     licensing.refresh_in_background()   # no-op, dokud je paywall vypnutý
     app = DocsWriterApp()
+    # Až po vytvoření Tk okna — dřívější NSApplication.sharedApplication()
+    # by Tk podstrčilo obyčejnou NSApplication místo TKApplication a Tk
+    # by spadl (chybějící selektor macOSVersion).
+    _set_dock_icon()
     app.mainloop()
