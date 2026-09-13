@@ -23,7 +23,7 @@ pip install -r requirements.txt
 
 ## Spuštění
 
-Hotový release **v3.2.0 pro Apple Silicon (M1 a novější)** je na
+Hotový release **v3.2.1 pro Apple Silicon (M1 a novější)** je na
 [GitHub Releases](https://github.com/Lukynss/docs-writer-app/releases/latest).
 Stáhni `DocsWriter.zip`, rozbal ho a přesuň aplikaci do `/Applications`.
 Python je přibalený; není potřeba jej instalovat.
@@ -61,7 +61,7 @@ tlačítko u akce a stiskni novou kombinaci. Uloží se a platí hned.
 
 | Nastavení | Popis | Výchozí |
 |---|---|---|
-| **WPM** | Rychlost psaní ve slovech za minutu (60–480) | 180 |
+| **WPM** | Rychlost psaní ve slovech za minutu (5–480, po 1 WPM) | 180 |
 | **Rozptyl úderů** | Jak nevyrovnané je tempo kláves (0 % = robot) | 45 % |
 | **Pauza po větě** | Základ zastavení po `.` `,` a novém odstavci | 0.6 s |
 | **Zamyšlení** | Šance na delší pauzu před slovem (0.5–1.8 s) | 6 % |
@@ -111,10 +111,10 @@ Pro release včetně licencí závislostí, zdroje pynput, ZIPu a SHA-256:
 .venv/bin/python scripts/build_release.py
 ```
 
-Skript vytvoří novou složku `dist/release-3.2.0-…` a nepřepisuje staré buildy.
+Skript vytvoří novou složku `dist/release-3.2.1-…` a nepřepisuje staré buildy.
 Balíček je arm64; Intel build není v tomto vydání ověřený. Před publikací spusť
-`"dist/release-3.2.0-…/Docs Writer.app/Contents/MacOS/Docs Writer" --smoke-test`.
-Musí vypsat `STARTUP_OK version=3.2.0` a skončit s návratovým kódem 0.
+`"dist/release-3.2.1-…/Docs Writer.app/Contents/MacOS/Docs Writer" --smoke-test`.
+Musí vypsat `STARTUP_OK version=3.2.1` a skončit s návratovým kódem 0.
 
 Testy (neodesílají klávesy do jiných aplikací):
 
@@ -142,6 +142,11 @@ oprávnění (macOS může vyžadovat restart aplikace).
 
 Chyby spuštění najdeš v `~/Library/Logs/Docs Writer/startup.log`.
 Podpis Apple, licence kódu a placené klíče popisuje [DISTRIBUTION.md](DISTRIBUTION.md).
+
+## Změny ve v3.2.1
+
+- Rychlost lze nastavit od 5 do 480 WPM po jednom WPM.
+- Při 5 WPM je základní prodleva 2,4 sekundy na znak; styl psaní ji dále upravuje.
 
 ## Změny ve v3.2.0
 

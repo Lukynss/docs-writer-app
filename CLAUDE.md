@@ -106,7 +106,10 @@ The main thread drains the queue every 100 ms. Permissions are checked every
 2 seconds without prompting; global listeners start only when permitted.
 Progress widgets redraw only when position, total or WPM change.
 
-## Release 3.2.0
+## Release 3.2.1
+
+The WPM slider supports 5–480 in 1 WPM steps (475 intervals), rounded to
+whole WPM. Default speed remains 180 WPM.
 
 `launcher.py` is the py2app entry point and logs startup exceptions to
 `~/Library/Logs/Docs Writer/startup.log`. `APP_VERSION` in `docs_writer.py`
@@ -119,7 +122,7 @@ Pinned build dependencies are in `requirements-build.txt`.
 
 Run `python -m unittest discover -s tests -v`; opt into real window tests with
 `DOCS_WRITER_GUI_TEST=1`. Run the packaged executable with `--smoke-test`:
-it must open the window, print `STARTUP_OK version=3.2.0`, close and exit 0.
+it must open the window, print `STARTUP_OK version=3.2.1`, close and exit 0.
 Never send keyboard events into the user's applications during automated tests.
 
 ## Dependencies

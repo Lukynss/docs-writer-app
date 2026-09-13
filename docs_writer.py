@@ -47,7 +47,7 @@ pynput.keyboard._darwin.keycode_context = _cached_keycode_context
 
 import licensing   # paywall — zatím vypnutý, viz PAYMENTS.md
 
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.2.1"
 GITHUB_REPO = "Lukynss/docs-writer-app"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 UPDATE_API   = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -1044,9 +1044,9 @@ class DocsWriterApp(ctk.CTk):
 
         _lbl(sc, tr("sec_speed"), padx=8)
         self._param_slider(
-            sc, "WPM", 60, 480, e.wpm, 42,
-            lambda v: str(int(v)),
-            lambda v: setattr(self.engine, "wpm", int(v)))
+            sc, "WPM", 5, 480, e.wpm, 475,
+            lambda v: str(round(v)),
+            lambda v: setattr(self.engine, "wpm", round(v)))
 
         _div_in(sc)
         _lbl(sc, tr("sec_style"), padx=8)

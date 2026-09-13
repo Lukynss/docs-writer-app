@@ -1,3 +1,10 @@
+# Docs Writer 3.2.1
+
+- Rychlost psaní nyní podporuje **5–480 WPM** po jednom WPM.
+- Zaokrouhlení hodnoty posuvníku zachovává přesnou zvolenou celočíselnou rychlost.
+- Výchozí rychlost zůstává 180 WPM. Při 5 WPM je základní prodleva 2,4 s na znak,
+  před započtením variability a dalších pauz.
+
 # Docs Writer 3.2.0
 
 Toto vydání zahrnuje opravy spouštění na macOS 26, které chyběly ve veřejném
