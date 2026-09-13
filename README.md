@@ -112,6 +112,8 @@ Pro release včetně licencí závislostí, zdroje pynput, ZIPu a SHA-256:
 ```
 
 Skript vytvoří novou složku `dist/release-3.2.1-…` a nepřepisuje staré buildy.
+Při nedostupnosti GNU/PyPI lze přidat `--license-cache` s cestou ke složce
+`ThirdPartyLicenses` z předchozího ověřeného buildu se stejnou verzí pynput.
 Balíček je arm64; Intel build není v tomto vydání ověřený. Před publikací spusť
 `"dist/release-3.2.1-…/Docs Writer.app/Contents/MacOS/Docs Writer" --smoke-test`.
 Musí vypsat `STARTUP_OK version=3.2.1` a skončit s návratovým kódem 0.
@@ -147,6 +149,8 @@ Podpis Apple, licence kódu a placené klíče popisuje [DISTRIBUTION.md](DISTRI
 
 - Rychlost lze nastavit od 5 do 480 WPM po jednom WPM.
 - Při 5 WPM je základní prodleva 2,4 sekundy na znak; styl psaní ji dále upravuje.
+- Nativní horní pruh s názvem je sjednocený s aplikací; tlačítka macOS zůstávají.
+  Okno lze přesouvat tažením za záhlaví aplikace nebo pracovní plochy.
 
 ## Změny ve v3.2.0
 

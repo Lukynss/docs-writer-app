@@ -793,6 +793,8 @@ class DocsWriterApp(ctk.CTk):
         self._ui_generation = 0
         self._update_pending = False
         self._last_ui_status = None
+        self._native_window = None
+        self._drag_origin = None
 
         # Uložené nastavení (jazyk + zkratky)
         global _lang
@@ -816,8 +818,47 @@ class DocsWriterApp(ctk.CTk):
         self._hotkeys = None
         self.after(0, self._refresh_permissions)
         self.after(100, self._drain_ui_queue)
+        # Nativní změna rámu musí proběhnout z Cocoa run loop, nikoli uvnitř
+        # Python callbacku Tk (ten při vnořeném resize ztrácí stav GIL).
+        from Foundation import NSOperationQueue
+        NSOperationQueue.mainQueue().addOperationWithBlock_(self._style_native_window)
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    # ── Nativní okno bez samostatného titulkového pruhu ───────────────────────
+
+    def _style_native_window(self):
+        # AppKit smí přijít až po vytvoření Tk, jinak hrozí pád při startu.
+        try:
+            from AppKit import (NSApplication, NSWindowStyleMaskFullSizeContentView,
+                                NSWindowTitleHidden)
+            window = next((w for w in NSApplication.sharedApplication().windows()
+                           if w.title() == "Docs Writer"), None)
+            if window is None:
+                return
+            window.setStyleMask_(window.styleMask() | NSWindowStyleMaskFullSizeContentView)
+            window.setTitleVisibility_(NSWindowTitleHidden)
+            window.setTitlebarAppearsTransparent_(True)
+            self._native_window = window
+        except Exception:
+            logging.exception("Could not integrate the native title bar")
+
+    def _bind_window_drag(self, widget):
+        widget.bind("<ButtonPress-1>", self._begin_window_drag, add="+")
+        widget.bind("<B1-Motion>", self._drag_window, add="+")
+        for child in widget.winfo_children():
+            if isinstance(child, (ctk.CTkFrame, ctk.CTkLabel, tk.Canvas)):
+                self._bind_window_drag(child)
+
+    def _begin_window_drag(self, event):
+        self._drag_origin = (event.x_root, event.y_root, self.winfo_x(), self.winfo_y())
+
+    def _drag_window(self, event):
+        if self._drag_origin is not None:
+            mouse_x, mouse_y, window_x, window_y = self._drag_origin
+            x = window_x + event.x_root - mouse_x
+            y = window_y + event.y_root - mouse_y
+            self.geometry(f"+{x}+{y}")
 
     # ── Globální zkratky ─────────────────────────────────────────────────────
 
@@ -1018,7 +1059,8 @@ class DocsWriterApp(ctk.CTk):
 
         # App header (pevný)
         hdr = ctk.CTkFrame(sb, fg_color="transparent")
-        hdr.pack(fill="x", padx=16, pady=(20, 12))
+        # Místo pro původní macOS tlačítka v levém horním rohu.
+        hdr.pack(fill="x", padx=16, pady=(40, 12))
 
         icon = _doc_icon(hdr, bg=SIDEBAR_BG)
         icon.pack(side="left")
@@ -1031,6 +1073,7 @@ class DocsWriterApp(ctk.CTk):
         ctk.CTkLabel(meta, text=f"v{APP_VERSION}",
                      font=ctk.CTkFont(size=10),
                      text_color=T_TER).pack(anchor="w")
+        self._bind_window_drag(hdr)
 
         _div(sb)
 
@@ -1224,6 +1267,9 @@ class DocsWriterApp(ctk.CTk):
                                     fg_color="#3A3A3C",
                                     corner_radius=6)
         self._badge.pack(side="left", padx=10)
+        self._bind_window_drag(tb_l)
+        tb.bind("<ButtonPress-1>", self._begin_window_drag, add="+")
+        tb.bind("<B1-Motion>", self._drag_window, add="+")
 
         tb_r = ctk.CTkFrame(tb, fg_color="transparent")
         tb_r.pack(side="right", padx=18, fill="y")

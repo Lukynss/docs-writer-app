@@ -110,6 +110,12 @@ Progress widgets redraw only when position, total or WPM change.
 
 The WPM slider supports 5–480 in 1 WPM steps (475 intervals), rounded to
 whole WPM. Default speed remains 180 WPM.
+The main NSWindow uses full-size content with a transparent title bar and
+hidden native title, preserving traffic-light controls. Apply AppKit window
+styling only after Tk exists, via `NSOperationQueue.mainQueue()` so a nested
+Tk resize callback retains its Tcl/Python thread state. Header drag handlers
+move the window through Tk geometry;
+the sidebar header reserves 40 px above its contents for native controls.
 
 `launcher.py` is the py2app entry point and logs startup exceptions to
 `~/Library/Logs/Docs Writer/startup.log`. `APP_VERSION` in `docs_writer.py`

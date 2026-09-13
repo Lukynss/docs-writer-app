@@ -1,6 +1,7 @@
 """Sestaví samostatný arm64 bundle v nové složce, zachová předchozí buildy."""
 
 import ast
+import argparse
 import hashlib
 from importlib import metadata
 from pathlib import Path
@@ -18,6 +19,16 @@ def run(*args):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--license-cache", type=Path,
+                        help="ThirdPartyLicenses z ověřeného buildu se stejným pynput")
+    args = parser.parse_args()
+    cached_gpl = cached_source = None
+    if args.license_cache:
+        cached_gpl = args.license_cache / "COPYING.GPL-3.0"
+        cached_source = args.license_cache / "Sources" / f"pynput-{metadata.version('pynput')}.tar.gz"
+        if not cached_gpl.is_file() or not cached_source.is_file():
+            parser.error("V cache chybí GPL nebo zdroj přesné nainstalované verze pynput")
     tree = ast.parse((ROOT / "docs_writer.py").read_text())
     version = next(ast.literal_eval(n.value) for n in tree.body
                    if isinstance(n, ast.Assign)
@@ -49,13 +60,19 @@ def main():
             shutil.copy2(source, licenses / f"Python-Tk-{source.name}")
     shutil.copy2(ROOT / "DISTRIBUTION.md", licenses / "DISTRIBUTION.md")
     # LGPL v3 odkazuje také na GPL v3; distribuovat oba úplné texty.
-    with urllib.request.urlopen("https://www.gnu.org/licenses/gpl-3.0.txt", timeout=30) as response:
-        (licenses / "COPYING.GPL-3.0").write_bytes(response.read())
+    if cached_gpl:
+        shutil.copy2(cached_gpl, licenses / "COPYING.GPL-3.0")
+    else:
+        with urllib.request.urlopen("https://www.gnu.org/licenses/gpl-3.0.txt", timeout=30) as response:
+            (licenses / "COPYING.GPL-3.0").write_bytes(response.read())
     # Neupravovaný LGPL zdroj je součástí stejného archivu jako aplikace.
     sources = licenses / "Sources"
     sources.mkdir()
-    run(sys.executable, "-m", "pip", "download", "--no-deps", "--no-binary=:all:",
-        "--no-build-isolation", f"pynput=={metadata.version('pynput')}", "--dest", str(sources))
+    if cached_source:
+        shutil.copy2(cached_source, sources / cached_source.name)
+    else:
+        run(sys.executable, "-m", "pip", "download", "--no-deps", "--no-binary=:all:",
+            "--no-build-isolation", f"pynput=={metadata.version('pynput')}", "--dest", str(sources))
     # Změna Resources zneplatní podpis z py2app; znovu ad-hoc podepsat vnější bundle.
     run("codesign", "--force", "--sign", "-", str(bundle))
     run("codesign", "--verify", "--deep", "--strict", str(bundle))

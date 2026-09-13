@@ -83,6 +83,24 @@ class WindowTests(unittest.TestCase):
             try:
                 ui.update()
                 self.assertTrue(ui.winfo_viewable())
+                from AppKit import (NSWindowStyleMaskFullSizeContentView,
+                                    NSWindowTitleHidden, NSWindowCloseButton,
+                                    NSWindowMiniaturizeButton, NSWindowZoomButton)
+                native = ui._native_window
+                self.assertIsNotNone(native)
+                self.assertEqual(native.titleVisibility(), NSWindowTitleHidden)
+                self.assertTrue(native.titlebarAppearsTransparent())
+                self.assertTrue(native.styleMask() & NSWindowStyleMaskFullSizeContentView)
+                for button in (NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton):
+                    self.assertFalse(native.standardWindowButton_(button).isHidden())
+                    self.assertTrue(native.standardWindowButton_(button).isEnabled())
+                origin = (ui.winfo_x(), ui.winfo_y())
+                ui._begin_window_drag(Mock(x_root=100, y_root=100))
+                ui._drag_window(Mock(x_root=120, y_root=110))
+                ui.update()
+                self.assertEqual(ui.winfo_x(), origin[0] + 20)
+                self.assertEqual(ui.winfo_y(), origin[1] + 10)
+                ui.geometry(f"+{origin[0]}+{origin[1]}")
                 self.assertEqual(ui._start_btn.cget("state"), "disabled")
                 self.assertEqual(ui._acc_label.cget("text"), app.tr("acc_off"))
                 self.assertIsNone(ui._hotkeys)
@@ -95,6 +113,8 @@ class WindowTests(unittest.TestCase):
                     ui.geometry("980x620")
                     ui.update()
                     self.assertEqual(ui._src.get("0.0", "end-1c"), "Příliš žluťoučký 😀")
+                    self.assertEqual(native.titleVisibility(), NSWindowTitleHidden)
+                    self.assertTrue(native.styleMask() & NSWindowStyleMaskFullSizeContentView)
                     self.assertGreater(ui._src.winfo_width(), 200)
                     self.assertGreater(ui._out.winfo_width(), 200)
                     self.assertGreater(ui._start_btn.winfo_width(), 100)
