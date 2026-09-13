@@ -100,8 +100,27 @@ Single file, three layers, top to bottom:
 **Threading rule:** the engine thread never touches widgets and calls no UI
 callbacks. The UI polls engine state every `POLL_MS` (50 ms) in
 `DocsWriterApp._poll()` — the only place widgets are updated during a session.
-Hotkey callbacks arrive on the listener thread and must be marshalled with
-`self.after(0, ...)`.
+Hotkey callbacks arrive on the listener thread and must enqueue callbacks
+in `self._ui_queue`; only the main thread calls Tk, including `after`.
+The main thread drains the queue every 100 ms. Permissions are checked every
+2 seconds without prompting; global listeners start only when permitted.
+Progress widgets redraw only when position, total or WPM change.
+
+## Release 3.2.0
+
+`launcher.py` is the py2app entry point and logs startup exceptions to
+`~/Library/Logs/Docs Writer/startup.log`. `APP_VERSION` in `docs_writer.py`
+is the single version source read by `setup.py` without importing the GUI.
+`scripts/build_release.py` builds arm64 into a fresh `dist/release-*` directory,
+collects dependency license texts and matching pynput source, signs ad-hoc,
+and produces `DocsWriter.zip` and `SHA256SUMS.txt`. It does not notarize.
+See `DISTRIBUTION.md` for Developer ID and licensing requirements.
+Pinned build dependencies are in `requirements-build.txt`.
+
+Run `python -m unittest discover -s tests -v`; opt into real window tests with
+`DOCS_WRITER_GUI_TEST=1`. Run the packaged executable with `--smoke-test`:
+it must open the window, print `STARTUP_OK version=3.2.0`, close and exit 0.
+Never send keyboard events into the user's applications during automated tests.
 
 ## Dependencies
 

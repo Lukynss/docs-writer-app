@@ -4,7 +4,9 @@
 
 import contextlib
 import json
+import logging
 import os
+import queue
 import threading
 import time
 import random
@@ -45,7 +47,7 @@ pynput.keyboard._darwin.keycode_context = _cached_keycode_context
 
 import licensing   # paywall — zatím vypnutý, viz PAYMENTS.md
 
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.2.0"
 GITHUB_REPO = "Lukynss/docs-writer-app"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 UPDATE_API   = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -55,19 +57,19 @@ ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
 # Tmavé barvy
-BG          = "#1C1C1E"
-SIDEBAR_BG  = "#2C2C2E"
-PANEL_BG    = "#252527"
-TOOLBAR_BG  = "#232325"
-BORDER      = "#3A3A3C"
+BG          = "#10141C"
+SIDEBAR_BG  = "#171D28"
+PANEL_BG    = "#1B2330"
+TOOLBAR_BG  = "#141B26"
+BORDER      = "#303D50"
 ACCENT      = "#4f6fff"
 ACCENT_DIM  = "#2a3d99"
 SUCCESS     = "#30D158"
 WARN        = "#FF9F0A"
 DANGER      = "#FF453A"
 T_PRI       = "#F2F2F7"
-T_SEC       = "#8E8E93"
-T_TER       = "#48484A"
+T_SEC       = "#B1BED0"
+T_TER       = "#8C9BB0"
 
 # ── Uživatelské nastavení (jazyk + zkratky, vedle license.json) ───────────────
 CONFIG_DIR  = os.path.expanduser("~/Library/Application Support/Docs Writer")
@@ -102,6 +104,13 @@ LANGUAGES = {"cs": "Čeština", "en": "English", "de": "Deutsch"}
 
 STRINGS = {
     "cs": {
+        "acc_off": "Zpřístupnění není povoleno",
+        "permissions_checking": "Ověřuji oprávnění…",
+        "permissions_ok": "●  Oprávnění jsou připravena  ·  Nastavení macOS ↗",
+        "permissions_needed": "●  Dokonči oprávnění pro psaní a zkratky  ·  Otevřít nastavení ↗",
+        "btn_paste": "Vložit text",
+        "btn_clear": "Vymazat",
+        "badge_error": "CHYBA PSANÍ",
         "sec_speed":     "RYCHLOST",
         "sec_style":     "STYL PSANÍ",
         "sl_jitter":     "Rozptyl úderů",
@@ -122,12 +131,12 @@ STRINGS = {
         "cd_switch":     "Přepni do cílové aplikace!",
         "btn_tutorial":  "📖  Tutoriál",
         "btn_updates":   "⬆  Zkontrolovat aktualizace",
-        "acc_on":        "Accessibility povoleno",
-        "new_session":   "Nová session",
-        "badge_ready":   "READY",
-        "badge_typing":  "TYPING",
+        "acc_on":        "Zpřístupnění povoleno",
+        "new_session":   "Pracovní plocha",
+        "badge_ready":   "PŘIPRAVENO",
+        "badge_typing":  "PÍŠU",
         "badge_break":   "PŘESTÁVKA ✍",
-        "badge_paused":  "PAUSED",
+        "badge_paused":  "POZASTAVENO",
         "badge_done":    "HOTOVO ✓",
         "badge_stopped": "ZASTAVENO",
         "badge_perm":    "CHYBÍ OPRÁVNĚNÍ",
@@ -137,14 +146,14 @@ STRINGS = {
         "btn_pause":     "Pauza",
         "btn_resume":    "Pokračovat",
         "src_hdr":       "ZDROJ",
-        "out_hdr":       "LIVE OUTPUT",
+        "out_hdr":       "PRŮBĚH PSANÍ",
         "chars_zero":    "0 znaků",
         "chars_fmt":     "{c} znaků · {w} slov",
         "ph_src":        "Vlož text sem…",
         "ph_out":        "Sem se bude zobrazovat psaný text…",
         "hint_bar":      "{toggle} start/pauza   ·   {stop} stop",
         "upd_checking":  "Kontroluji…",
-        "upd_fail":      "Nepodařilo se ověřit (je nastavené GITHUB_REPO?)",
+        "upd_fail":      "Kontrola selhala. Zkus to později.",
         "upd_download":  "⬆  Stáhnout v{v}",
         "upd_new":       "Je k dispozici nová verze!",
         "upd_latest":    "Máš nejnovější verzi ✓ (v{v})",
@@ -220,6 +229,13 @@ STRINGS = {
                          "posílají jako Unicode).",
     },
     "en": {
+        "acc_off": "Accessibility is not allowed",
+        "permissions_checking": "Checking permissions…",
+        "permissions_ok": "●  Permissions ready  ·  macOS settings ↗",
+        "permissions_needed": "●  Set up typing and shortcut permissions  ·  Open settings ↗",
+        "btn_paste": "Paste text",
+        "btn_clear": "Clear",
+        "badge_error": "TYPING ERROR",
         "sec_speed":     "SPEED",
         "sec_style":     "TYPING STYLE",
         "sl_jitter":     "Keystroke variance",
@@ -262,7 +278,7 @@ STRINGS = {
         "ph_out":        "Typed text will appear here…",
         "hint_bar":      "{toggle} start/pause   ·   {stop} stop",
         "upd_checking":  "Checking…",
-        "upd_fail":      "Could not check (is GITHUB_REPO set?)",
+        "upd_fail":      "Check failed. Please try again later.",
         "upd_download":  "⬆  Download v{v}",
         "upd_new":       "A new version is available!",
         "upd_latest":    "You're up to date ✓ (v{v})",
@@ -341,6 +357,13 @@ STRINGS = {
                          "are sent as Unicode).",
     },
     "de": {
+        "acc_off": "Bedienungshilfen nicht erlaubt",
+        "permissions_checking": "Berechtigungen werden geprüft…",
+        "permissions_ok": "●  Berechtigungen bereit  ·  macOS-Einstellungen ↗",
+        "permissions_needed": "●  Schreib- und Tastaturzugriff einrichten  ·  Einstellungen öffnen ↗",
+        "btn_paste": "Einfügen",
+        "btn_clear": "Leeren",
+        "badge_error": "SCHREIBFEHLER",
         "sec_speed":     "TEMPO",
         "sec_style":     "SCHREIBSTIL",
         "sl_jitter":     "Anschlag-Streuung",
@@ -383,7 +406,7 @@ STRINGS = {
         "ph_out":        "Der getippte Text erscheint hier…",
         "hint_bar":      "{toggle} Start/Pause   ·   {stop} Stopp",
         "upd_checking":  "Prüfe…",
-        "upd_fail":      "Prüfung fehlgeschlagen (ist GITHUB_REPO gesetzt?)",
+        "upd_fail":      "Prüfung fehlgeschlagen. Später erneut versuchen.",
         "upd_download":  "⬆  v{v} herunterladen",
         "upd_new":       "Eine neue Version ist verfügbar!",
         "upd_latest":    "Du hast die neueste Version ✓ (v{v})",
@@ -517,24 +540,34 @@ _KEYCODE_TAB       = 48
 _KEYCODE_BACKSPACE = 51
 
 
-def _accessibility_ok() -> bool:
+def _accessibility_ok(prompt: bool = False) -> bool:
     """True, pokud smí proces posílat klávesy (oprávnění Zpřístupnění).
     Když oprávnění chybí, macOS zároveň aplikaci nabídne v nastavení."""
     try:
         from ApplicationServices import (AXIsProcessTrustedWithOptions,
                                          kAXTrustedCheckOptionPrompt)
         return bool(AXIsProcessTrustedWithOptions(
-            {kAXTrustedCheckOptionPrompt: True}))
+            {kAXTrustedCheckOptionPrompt: prompt}))
     except Exception:
-        return True   # když API není k dispozici, psaní neblokovat
+        logging.exception("Accessibility check failed")
+        return False
+
+
+def _input_monitoring_ok() -> bool:
+    try:
+        return bool(Quartz.CGPreflightListenEventAccess())
+    except AttributeError:
+        return _accessibility_ok()
 
 
 def _post_key(keycode: int = 0, char: str | None = None):
     down = Quartz.CGEventCreateKeyboardEvent(None, keycode, True)
     up   = Quartz.CGEventCreateKeyboardEvent(None, keycode, False)
     if char is not None:
-        Quartz.CGEventKeyboardSetUnicodeString(down, len(char), char)
-        Quartz.CGEventKeyboardSetUnicodeString(up,   len(char), char)
+        # Quartz počítá jednotky UTF-16; emoji potřebují dvě místo jedné.
+        length = len(char.encode("utf-16-le")) // 2
+        Quartz.CGEventKeyboardSetUnicodeString(down, length, char)
+        Quartz.CGEventKeyboardSetUnicodeString(up,   length, char)
     Quartz.CGEventPost(Quartz.kCGSessionEventTap, down)
     Quartz.CGEventPost(Quartz.kCGSessionEventTap, up)
 
@@ -601,13 +634,22 @@ class TypingEngine:
     # ── Ovládání ─────────────────────────────────────────────────────────────
 
     def start(self, text: str):
+        if self.busy:
+            return
         self._stop_flag.clear()
         self._pause_flag.clear()
         self.pos       = 0
         self.total     = len(text)
         self.countdown = STARTUP_DELAY
         self.status    = "countdown"
-        threading.Thread(target=self._run, args=(text,), daemon=True).start()
+        threading.Thread(target=self._run_safely, args=(text,), daemon=True).start()
+
+    def _run_safely(self, text: str):
+        try:
+            self._run(text)
+        except Exception:
+            logging.exception("Typing failed")
+            self.status = "error"
 
     def stop(self):
         self._stop_flag.set()
@@ -637,6 +679,8 @@ class TypingEngine:
         next_break = self._next_break_at()
         prev = ""
         for i, char in enumerate(text):
+            if self._sleep(0):
+                return
             if self.typo_chance > 0:
                 wrong = self._typo_for(char)
                 if wrong:
@@ -684,7 +728,7 @@ class TypingEngine:
             remaining = end - time.monotonic()
             if remaining <= 0:
                 return False
-            time.sleep(min(0.05, remaining))
+            self._stop_flag.wait(min(0.05, remaining))
 
     # ── Model lidského psaní ─────────────────────────────────────────────────
 
@@ -729,8 +773,8 @@ class DocsWriterApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("Docs Writer")
-        self.geometry("960x620")
-        self.minsize(780, 520)
+        self.geometry("1120x720")
+        self.minsize(980, 620)
         self.configure(fg_color=BG)
 
         self.engine       = TypingEngine()
@@ -740,6 +784,15 @@ class DocsWriterApp(ctk.CTk):
         self._badge_cache = None
         self._tut_win     = None
         self._update_url  = None
+        self._ui_queue = queue.SimpleQueue()
+        self._closing = False
+        self._permission_cache = None
+        self._progress_cache = None
+        self._hotkey_permission = None
+        self._count_after = None
+        self._ui_generation = 0
+        self._update_pending = False
+        self._last_ui_status = None
 
         # Uložené nastavení (jazyk + zkratky)
         global _lang
@@ -751,6 +804,8 @@ class DocsWriterApp(ctk.CTk):
             saved = self._settings.get(f"hotkey_{which}")
             if isinstance(saved, str) and _valid_hotkey(saved):
                 self._hk[which] = saved
+        if self._hk["toggle"] == self._hk["stop"]:
+            self._hk = {"toggle": DEFAULT_HOTKEY_TOGGLE, "stop": DEFAULT_HOTKEY_STOP}
         self._capture_listener = None
 
         self._layout()
@@ -758,9 +813,9 @@ class DocsWriterApp(ctk.CTk):
         self._build_main()
 
         # Globální zkratky fungují i když je fokus v cílové aplikaci
-        _prime_keycode_context()   # TIS* jen z hlavního vlákna, viz nahoře
         self._hotkeys = None
-        self._start_hotkeys()
+        self.after(0, self._refresh_permissions)
+        self.after(100, self._drain_ui_queue)
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -769,20 +824,70 @@ class DocsWriterApp(ctk.CTk):
     def _start_hotkeys(self):
         if self._hotkeys is not None:
             self._hotkeys.stop()
-        self._hotkeys = keyboard.GlobalHotKeys({
-            self._hk["stop"]:   lambda: self.after(0, self._on_stop),
-            self._hk["toggle"]: lambda: self.after(0, self._on_toggle),
-        })
-        self._hotkeys.daemon = True
-        self._hotkeys.start()
+        self._hotkeys = None
+        if not _input_monitoring_ok():
+            return
+        try:
+            _prime_keycode_context()  # TIS* výhradně na hlavním vlákně po Tk.
+            self._hotkeys = keyboard.GlobalHotKeys({
+                self._hk["stop"]: lambda: self._ui_queue.put(self._on_stop),
+                self._hk["toggle"]: lambda: self._ui_queue.put(self._on_toggle),
+            })
+            self._hotkeys.daemon = True
+            self._hotkeys.start()
+        except Exception:
+            logging.exception("Global shortcuts unavailable")
+            self._hotkeys = None
+
+    def _drain_ui_queue(self):
+        if self._closing:
+            return
+        for _ in range(30):
+            try:
+                callback = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                callback()
+            except Exception:
+                logging.exception("UI callback failed")
+        self.after(100, self._drain_ui_queue)
+
+    def _refresh_permissions(self):
+        if self._closing:
+            return
+        trusted, monitoring = _accessibility_ok(), _input_monitoring_ok()
+        state = (trusted, monitoring)
+        if monitoring != self._hotkey_permission:
+            self._hotkey_permission = monitoring
+            self._start_hotkeys()
+        if state != self._permission_cache:
+            self._permission_cache = state
+            self._acc_dot.configure(text_color=SUCCESS if trusted else WARN)
+            self._acc_label.configure(text=tr("acc_on" if trusted else "acc_off"))
+            self._permission_btn.configure(
+                text=tr("permissions_ok" if all(state) else "permissions_needed"),
+                text_color=T_SEC if all(state) else WARN)
+        self.after(2000, self._refresh_permissions)
+
+    def _open_permissions(self):
+        pane = "Privacy_Accessibility" if not _accessibility_ok() else "Privacy_ListenEvent"
+        webbrowser.open(f"x-apple.systempreferences:com.apple.preference.security?{pane}")
 
     def _capture_hotkey(self, which: str):
         """Po kliknutí na tlačítko zkratky nahraje další stisknutou kombinaci."""
         if self._capture_listener is not None:
             return
+        if self.engine.busy:
+            return
+        if not _input_monitoring_ok():
+            self._open_permissions()
+            return
         self._hk_btns[which].configure(text=tr("hk_press"))
-        self._hotkeys.stop()   # aby nahrávaná kombinace nespustila akci
+        if self._hotkeys is not None:
+            self._hotkeys.stop()
         self._hotkeys = None
+        _prime_keycode_context()
 
         mods = set()
 
@@ -801,7 +906,7 @@ class DocsWriterApp(ctk.CTk):
             parts = [f"<{m}>" for m in ("cmd", "ctrl", "alt", "shift")
                      if m in mods]
             spec = "+".join(parts + [token])
-            self.after(0, lambda: self._apply_hotkey(which, spec))
+            self._ui_queue.put(lambda: self._apply_hotkey(which, spec))
             return False      # ukončí listener
 
         def on_release(key):
@@ -810,6 +915,12 @@ class DocsWriterApp(ctk.CTk):
         listener = keyboard.Listener(on_press=on_press, on_release=on_release)
         self._capture_listener = listener
         listener.start()
+        self.after(10000, lambda: self._cancel_capture(listener, which))
+
+    def _cancel_capture(self, listener, which):
+        if self._capture_listener is listener:
+            listener.stop()
+            self._apply_hotkey(which, self._hk[which])
 
     def _apply_hotkey(self, which: str, spec: str):
         self._capture_listener = None
@@ -850,6 +961,12 @@ class DocsWriterApp(ctk.CTk):
     def _rebuild_ui(self):
         """Zahodí a znovu postaví všechny widgety v aktuálním jazyce."""
         src = "" if self._ph_src else self._src.get("0.0", "end-1c")
+        output = self._source_text[:self._ui_pos]
+        self._ui_generation += 1
+        if self._count_after is not None:
+            self.after_cancel(self._count_after)
+            self._count_after = None
+        self._permission_cache = None
         if self._tut_win is not None and self._tut_win.winfo_exists():
             self._tut_win.destroy()
         self._tut_win     = None
@@ -860,6 +977,13 @@ class DocsWriterApp(ctk.CTk):
         self._layout()
         self._build_sidebar()
         self._build_main()
+        if output:
+            self._out.configure(state="normal", text_color=T_PRI)
+            self._out.delete("0.0", "end")
+            self._out.insert("0.0", output)
+            self._out.configure(state="disabled")
+            self._progress_cache = None
+            self._poll()
         if src.strip():
             self._src.delete("0.0", "end")
             self._src.insert("0.0", src)
@@ -1046,10 +1170,12 @@ class DocsWriterApp(ctk.CTk):
         _div(sb)
         acc = ctk.CTkFrame(sb, fg_color="transparent")
         acc.pack(fill="x", padx=16, pady=8)
-        ctk.CTkLabel(acc, text="●", text_color=SUCCESS,
-                     font=ctk.CTkFont(size=10)).pack(side="left")
-        ctk.CTkLabel(acc, text=tr("acc_on"),
-                     font=ctk.CTkFont(size=11), text_color=T_SEC).pack(side="left", padx=(6, 0))
+        self._acc_dot = ctk.CTkLabel(acc, text="●", text_color=T_TER,
+                                    font=ctk.CTkFont(size=10))
+        self._acc_dot.pack(side="left")
+        self._acc_label = ctk.CTkLabel(acc, text=tr("permissions_checking"),
+                                     font=ctk.CTkFont(size=11), text_color=T_SEC)
+        self._acc_label.pack(side="left", padx=(6, 0))
 
     def _param_slider(self, parent, title, frm, to, init, steps, fmt, setter):
         box = ctk.CTkFrame(parent, fg_color="transparent")
@@ -1083,14 +1209,14 @@ class DocsWriterApp(ctk.CTk):
         m = self._mn
 
         # Toolbar
-        tb = ctk.CTkFrame(m, height=54, corner_radius=0, fg_color=TOOLBAR_BG)
+        tb = ctk.CTkFrame(m, height=76, corner_radius=0, fg_color=TOOLBAR_BG)
         tb.grid(row=0, column=0, sticky="ew")
         tb.grid_propagate(False)
 
         tb_l = ctk.CTkFrame(tb, fg_color="transparent")
         tb_l.pack(side="left", padx=18, fill="y")
         ctk.CTkLabel(tb_l, text=tr("new_session"),
-                     font=ctk.CTkFont(size=13, weight="bold"),
+                     font=ctk.CTkFont(size=18, weight="bold"),
                      text_color=T_PRI).pack(side="left")
         self._badge = ctk.CTkLabel(tb_l, text=f"  {tr('badge_ready')}  ",
                                     font=ctk.CTkFont(size=10, weight="bold"),
@@ -1103,25 +1229,28 @@ class DocsWriterApp(ctk.CTk):
         tb_r.pack(side="right", padx=18, fill="y")
 
         self._stop_btn = ctk.CTkButton(tb_r, text=tr("btn_stop"),
-                                        width=72, height=32, corner_radius=8,
+                                        width=72, height=38, corner_radius=8,
                                         fg_color="#3A3A3C", hover_color="#4A4A4E",
                                         text_color=T_PRI,
                                         font=ctk.CTkFont(size=12, weight="bold"),
-                                        command=self._on_stop)
+                                        command=self._on_stop, state="disabled")
         self._stop_btn.pack(side="left", padx=(0, 8))
 
         start_text = f"{tr('btn_start')}  {_hotkey_label(self._hk['toggle'])}"
         self._start_btn = ctk.CTkButton(tb_r, text=start_text,
-                                         width=140, height=32, corner_radius=8,
+                                         width=140, height=38, corner_radius=8,
                                          fg_color=ACCENT, hover_color="#3a52d4",
                                          text_color="white",
                                          font=ctk.CTkFont(size=12, weight="bold"),
-                                         command=self._on_toggle)
+                                         command=self._on_toggle, state="disabled")
         self._start_btn.pack(side="left")
 
         # Linka pod toolbarem
-        ctk.CTkFrame(m, height=1, corner_radius=0, fg_color=BORDER).grid(
-            row=1, column=0, sticky="ew")
+        self._permission_btn = ctk.CTkButton(
+            m, text=tr("permissions_checking"), height=36, corner_radius=8,
+            fg_color=SIDEBAR_BG, hover_color=BORDER, text_color=T_SEC,
+            anchor="w", font=ctk.CTkFont(size=12), command=self._open_permissions)
+        self._permission_btn.grid(row=1, column=0, sticky="ew", padx=16, pady=(12, 0))
 
         # Obsah ZDROJ | OUTPUT — dvě zaoblené karty
         content = ctk.CTkFrame(m, corner_radius=0, fg_color="transparent")
@@ -1135,7 +1264,7 @@ class DocsWriterApp(ctk.CTk):
                                  fg_color=PANEL_BG,
                                  border_width=1, border_color=BORDER)
         src_panel.grid(row=0, column=0, sticky="nsew", padx=(16, 8), pady=14)
-        src_panel.grid_rowconfigure(1, weight=1)
+        src_panel.grid_rowconfigure(2, weight=1)
         src_panel.grid_columnconfigure(0, weight=1)
 
         src_hdr = ctk.CTkFrame(src_panel, fg_color="transparent")
@@ -1148,15 +1277,28 @@ class DocsWriterApp(ctk.CTk):
                                         text_color=T_TER)
         self._src_count.pack(side="right")
 
+        actions = ctk.CTkFrame(src_panel, fg_color="transparent")
+        actions.grid(row=1, column=0, sticky="ew", padx=16, pady=(2, 12))
+        self._paste_btn = ctk.CTkButton(
+            actions, text=tr("btn_paste"), width=110, height=28,
+            fg_color=BORDER, hover_color=ACCENT_DIM, command=self._paste_text)
+        self._paste_btn.pack(side="left")
+        self._clear_btn = ctk.CTkButton(
+            actions, text=tr("btn_clear"), width=82, height=28,
+            fg_color="transparent", hover_color=BORDER, text_color=T_SEC,
+            command=self._clear_text)
+        self._clear_btn.pack(side="left", padx=6)
+
         self._src = ctk.CTkTextbox(src_panel, corner_radius=0,
                                     fg_color=PANEL_BG, border_width=0,
-                                    font=ctk.CTkFont(size=13),
+                                    font=ctk.CTkFont(size=15),
                                     text_color=T_PRI, wrap="word",
                                     scrollbar_button_color=BORDER,
                                     scrollbar_button_hover_color="#5A5A5E")
-        self._src.grid(row=1, column=0, sticky="nsew", padx=(12, 4), pady=(0, 12))
+        self._src.grid(row=2, column=0, sticky="nsew", padx=(12, 4), pady=(0, 12))
         self._init_src_placeholder()
-        self._src.bind("<KeyRelease>", lambda _e: self._update_src_count())
+        self._src.bind("<<Modified>>", self._source_modified)
+        self._src._textbox.edit_modified(False)
 
         # OUTPUT
         out_panel = ctk.CTkFrame(content, corner_radius=12,
@@ -1178,7 +1320,7 @@ class DocsWriterApp(ctk.CTk):
 
         self._out = ctk.CTkTextbox(out_panel, corner_radius=0,
                                     fg_color=PANEL_BG, border_width=0,
-                                    font=ctk.CTkFont(size=13),
+                                    font=ctk.CTkFont(size=15),
                                     text_color=T_PRI, wrap="word",
                                     state="disabled",
                                     scrollbar_button_color=BORDER,
@@ -1228,6 +1370,33 @@ class DocsWriterApp(ctk.CTk):
 
     # ── Placeholders ─────────────────────────────────────────────────────────
 
+    def _paste_text(self):
+        if self.engine.busy:
+            return
+        try:
+            text = self.clipboard_get()
+        except tk.TclError:
+            return
+        self._src_in(None)
+        self._src.insert("insert", text)
+        self._src.focus_set()
+        self._update_src_count()
+
+    def _clear_text(self):
+        if self.engine.busy:
+            return
+        self._src.delete("0.0", "end")
+        self._ph_src = False
+        self._src_out(None)
+
+    def _source_modified(self, _event=None):
+        if not self._src._textbox.edit_modified():
+            return
+        self._src._textbox.edit_modified(False)
+        if self._count_after is not None:
+            self.after_cancel(self._count_after)
+        self._count_after = self.after(150, self._update_src_count)
+
     def _init_src_placeholder(self):
         self._src.insert("0.0", tr("ph_src"))
         self._src.configure(text_color=T_TER)
@@ -1255,13 +1424,16 @@ class DocsWriterApp(ctk.CTk):
         self._out.configure(state="disabled", text_color=T_TER)
 
     def _update_src_count(self):
+        self._count_after = None
         if self._ph_src:
             self._src_count.configure(text=tr("chars_zero"))
+            self._start_btn.configure(state="disabled")
             return
         text  = self._src.get("0.0", "end-1c")
         words = len(text.split())
         self._src_count.configure(
             text=tr("chars_fmt").format(c=len(text), w=words))
+        self._start_btn.configure(state="normal" if text.strip() else "disabled")
 
     # ── Akce ─────────────────────────────────────────────────────────────────
 
@@ -1310,7 +1482,7 @@ class DocsWriterApp(ctk.CTk):
                                    text_color=SUCCESS if ok else DANGER)
                     if ok:
                         win.after(1500, win.destroy)
-                self.after(0, done)
+                self._ui_queue.put(lambda: done() if win.winfo_exists() else None)
             threading.Thread(target=worker, daemon=True).start()
 
         ctk.CTkButton(win, text="Aktivovat", fg_color=ACCENT,
@@ -1331,7 +1503,7 @@ class DocsWriterApp(ctk.CTk):
         text = self._src.get("0.0", "end-1c")
         if not text.strip():
             return
-        if not _accessibility_ok():
+        if not _accessibility_ok(prompt=True):
             self._badge_set(tr("badge_perm"), WARN, "#2e230d")
             messagebox.showwarning(tr("warn_title"), tr("warn_body"),
                                    parent=self)
@@ -1339,8 +1511,13 @@ class DocsWriterApp(ctk.CTk):
 
         self._source_text = text
         self._ui_pos      = 0
+        self._progress_cache = None
+        self._last_ui_status = None
 
         self._src.configure(state="disabled")
+        self._stop_btn.configure(state="normal")
+        self._paste_btn.configure(state="disabled")
+        self._clear_btn.configure(state="disabled")
         self._start_btn.configure(
             text=f"{tr('btn_pause')}  {_hotkey_label(self._hk['toggle'])}")
 
@@ -1369,7 +1546,15 @@ class DocsWriterApp(ctk.CTk):
             self.engine.stop()
 
     def _on_close(self):
+        self._closing = True
         self.engine.stop()
+        if self._hotkeys is not None:
+            self._hotkeys.stop()
+        if self._capture_listener is not None:
+            self._capture_listener.stop()
+        for after_id in self.tk.call("after", "info"):
+            # Příkazy patří i potomkům; smaže je jejich vlastní destroy().
+            self.tk.call("after", "cancel", after_id)
         self.destroy()
 
     # ── Polling smyčka (jediné místo, které sahá na widgety) ─────────────────
@@ -1378,18 +1563,19 @@ class DocsWriterApp(ctk.CTk):
         e  = self.engine
         st = e.status
 
-        if st == "countdown":
+        if st == "countdown" and (st, e.countdown) != self._last_ui_status:
             self._cd_frame.pack(fill="x", padx=16, pady=10)
             self._cd_num.configure(text=str(e.countdown))
             self._badge_set(tr("badge_in").format(n=e.countdown),
                             WARN, "#3d2e0a")
-        elif st == "typing":
+        elif st == "typing" and st != self._last_ui_status:
             self._cd_frame.pack_forget()
             self._badge_set(tr("badge_typing"), ACCENT, ACCENT_DIM)
         elif st == "break":
             self._badge_set(tr("badge_break"), WARN, "#3d2e0a")
         elif st == "paused":
             self._badge_set(tr("badge_paused"), T_SEC, BORDER)
+        self._last_ui_status = (st, e.countdown) if st == "countdown" else st
 
         # Dávkový zápis nově napsaných znaků do live outputu
         if e.pos > self._ui_pos:
@@ -1401,14 +1587,15 @@ class DocsWriterApp(ctk.CTk):
             self._out.configure(state="disabled")
 
         pct = e.pos / e.total if e.total else 0
-        self._prog.set(pct)
-        self._pct_lbl.configure(text=f"{int(pct * 100)}%")
-        self._char_lbl.configure(text=f"{e.pos} / {e.total}")
-
-        if st == "typing":
+        progress = (e.pos, e.total, e.wpm)
+        if progress != self._progress_cache:
+            self._progress_cache = progress
+            self._prog.set(pct)
+            self._pct_lbl.configure(text=f"{int(pct * 100)}%")
+            self._char_lbl.configure(text=f"{e.pos} / {e.total}")
             cps = e.wpm * 5 / 60
             eta = max(0, round((e.total - e.pos) / cps)) if cps else 0
-            self._eta_lbl.configure(text=f"ETA {_fmt_eta(eta)}")
+            self._eta_lbl.configure(text=f"~ {_fmt_eta(eta)}")
 
         if e.busy:
             self.after(POLL_MS, self._poll)
@@ -1418,6 +1605,9 @@ class DocsWriterApp(ctk.CTk):
     def _finish(self, result: str):
         self._cd_frame.pack_forget()
         self._src.configure(state="normal")
+        self._stop_btn.configure(state="disabled")
+        self._paste_btn.configure(state="normal")
+        self._clear_btn.configure(state="normal")
         self._start_btn.configure(
             text=f"{tr('btn_start')}  {_hotkey_label(self._hk['toggle'])}")
         if result == "completed":
@@ -1426,6 +1616,8 @@ class DocsWriterApp(ctk.CTk):
             self._prog.configure(progress_color=SUCCESS)
             self._pct_lbl.configure(text="100%")
             self._eta_lbl.configure(text="ETA 0s")
+        elif result == "error":
+            self._badge_set(tr("badge_error"), DANGER, "#2e0d0d")
         else:
             self._badge_set(tr("badge_stopped"), DANGER, "#2e0d0d")
             self._prog.configure(progress_color=ACCENT)
@@ -1478,10 +1670,13 @@ class DocsWriterApp(ctk.CTk):
         if self._update_url:
             webbrowser.open(self._update_url)
             return
+        if self._update_pending:
+            return
+        self._update_pending = True
         self._upd_lbl.configure(text=tr("upd_checking"), text_color=T_TER)
-        threading.Thread(target=self._fetch_update, daemon=True).start()
+        threading.Thread(target=self._fetch_update, args=(self._ui_generation,), daemon=True).start()
 
-    def _fetch_update(self):
+    def _fetch_update(self, generation):
         try:
             req = urllib.request.Request(
                 UPDATE_API, headers={"User-Agent": "DocsWriter"})
@@ -1490,10 +1685,20 @@ class DocsWriterApp(ctk.CTk):
             latest = data.get("tag_name", "").lstrip("vV")
             url    = data.get("html_url", RELEASES_URL)
             newer  = _ver_tuple(latest) > _ver_tuple(APP_VERSION)
-            self.after(0, lambda: self._show_update(latest, newer, url))
+            if not url.startswith(f"{RELEASES_URL}/"):
+                url = RELEASES_URL
+            self._ui_queue.put(lambda: self._complete_update(generation, latest, newer, url))
         except Exception:
-            self.after(0, lambda: self._upd_lbl.configure(
-                text=tr("upd_fail"), text_color=WARN))
+            self._ui_queue.put(lambda: self._complete_update(generation))
+
+    def _complete_update(self, generation, latest=None, newer=False, url=None):
+        self._update_pending = False
+        if generation != self._ui_generation:
+            return
+        if latest is None:
+            self._upd_lbl.configure(text=tr("upd_fail"), text_color=WARN)
+        else:
+            self._show_update(latest, newer, url)
 
     def _show_update(self, latest: str, newer: bool, url: str):
         if newer:
@@ -1581,11 +1786,26 @@ def _set_dock_icon():
         pass
 
 
-if __name__ == "__main__":
+def main(smoke_test=False):
     licensing.refresh_in_background()   # no-op, dokud je paywall vypnutý
     app = DocsWriterApp()
     # Až po vytvoření Tk okna — dřívější NSApplication.sharedApplication()
     # by Tk podstrčilo obyčejnou NSApplication místo TKApplication a Tk
     # by spadl (chybějící selektor macOSVersion).
     _set_dock_icon()
+    smoke_result = []
+    if smoke_test:
+        def finish_smoke_test():
+            smoke_result.append(app.winfo_viewable() and app._src.winfo_width() > 100)
+            app._on_close()
+        app.after(2000, finish_smoke_test)
     app.mainloop()
+    if smoke_test:
+        if smoke_result != [True]:
+            raise RuntimeError("Startup smoke test failed")
+        print(f"STARTUP_OK version={APP_VERSION}", flush=True)
+
+
+if __name__ == "__main__":
+    import sys
+    main(smoke_test="--smoke-test" in sys.argv)

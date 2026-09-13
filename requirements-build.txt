@@ -1,0 +1,17 @@
+# Ověřená sada pro Python 3.12 / macOS, runtime i sestavení releasu.
+altgraph==0.17.5
+customtkinter==5.2.2
+darkdetect==0.8.0
+macholib==1.16.4
+modulegraph==0.19.7
+packaging==26.1
+pillow==12.3.0
+py2app==0.28.10
+pynput==1.8.1
+pyobjc-core==12.1
+pyobjc-framework-ApplicationServices==12.1
+pyobjc-framework-Cocoa==12.1
+pyobjc-framework-CoreText==12.1
+pyobjc-framework-Quartz==12.1
+setuptools==82.0.1
+six==1.17.0

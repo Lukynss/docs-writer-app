@@ -23,6 +23,18 @@ pip install -r requirements.txt
 
 ## Spuštění
 
+Hotový release **v3.2.0 pro Apple Silicon (M1 a novější)** je na
+[GitHub Releases](https://github.com/Lukynss/docs-writer-app/releases/latest).
+Stáhni `DocsWriter.zip`, rozbal ho a přesuň aplikaci do `/Applications`.
+Python je přibalený; není potřeba jej instalovat.
+
+Toto vydání má ad-hoc podpis, zatím nemá Apple notarizaci. Pokud macOS
+spuštění zablokuje, po pokusu o otevření použij **Nastavení systému →
+Soukromí a zabezpečení → Přesto otevřít** pro tuto aplikaci.
+Nevypínej ochranu Gatekeeper pro celý systém.
+
+Pro spuštění ze zdrojů:
+
 ```bash
 cd "Docs writer"
 .venv/bin/python docs_writer.py
@@ -92,6 +104,25 @@ angličtina, němčina. Jazyk i vlastní zkratky se ukládají do
 
 `.app` se objeví ve složce `dist/`. Po každé změně kódu je potřeba znovu buildovat.
 
+Pro release včetně licencí závislostí, zdroje pynput, ZIPu a SHA-256:
+
+```bash
+.venv/bin/python -m pip install -r requirements-build.txt
+.venv/bin/python scripts/build_release.py
+```
+
+Skript vytvoří novou složku `dist/release-3.2.0-…` a nepřepisuje staré buildy.
+Balíček je arm64; Intel build není v tomto vydání ověřený. Před publikací spusť
+`"dist/release-3.2.0-…/Docs Writer.app/Contents/MacOS/Docs Writer" --smoke-test`.
+Musí vypsat `STARTUP_OK version=3.2.0` a skončit s návratovým kódem 0.
+
+Testy (neodesílají klávesy do jiných aplikací):
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+DOCS_WRITER_GUI_TEST=1 .venv/bin/python -m unittest discover -s tests -v
+```
+
 ---
 
 ## Accessibility oprávnění
@@ -103,6 +134,23 @@ Při prvním spuštění macOS pravděpodobně zablokuje simulaci kláves. Je po
 Bez toho se okno otevře, ale žádné klávesy se neodešlou – aplikace na to
 při Startu upozorní dialogem. Pro globální zkratky (⌃⇧V, ESC) může macOS
 chtít i **Sledování vstupu** (Input Monitoring).
+
+V aplikaci je aktuální stav oprávnění a tlačítko do nastavení macOS.
+Povolení pro Terminal neplatí automaticky pro `.app`. Bez Sledování vstupu
+zůstávají dostupná tlačítka v okně; globální zkratky se zapnou po udělení
+oprávnění (macOS může vyžadovat restart aplikace).
+
+Chyby spuštění najdeš v `~/Library/Logs/Docs Writer/startup.log`.
+Podpis Apple, licence kódu a placené klíče popisuje [DISTRIBUTION.md](DISTRIBUTION.md).
+
+## Změny ve v3.2.0
+
+- Zahrnuje dosud nepublikované opravy startu na macOS 26.
+- Čitelnější tmavé téma, větší text, vložení ze schránky a vymazání textu.
+- Skutečný stav oprávnění, prázdný text nespustí psaní, Stop je aktivní jen při běhu.
+- Události z pracovních vláken jdou přes frontu; průběh se překresluje při změně.
+- Počítání znaků reaguje i na vložení a změna jazyka zachová zdroj i výstup.
+- Oprava emoji, ukončení listenerů a zotavení z chyby při odesílání kláves.
 
 > Po každém novém buildu `.app` bere macOS aplikaci jako novou – starý
 > záznam v Zpřístupnění smaž tlačítkem **−** a přidej aplikaci znovu
@@ -116,7 +164,11 @@ chtít i **Sledování vstupu** (Input Monitoring).
 docs_writer.py   ← celá aplikace (UI + typing engine + logika kláves)
 setup.py         ← konfigurace py2app pro build .app bundlu
 requirements.txt ← Python závislosti
-docs/index.html  ← web / landing page (GitHub Pages)
-docs/SETUP.md    ← návod: publikace webu, release, paywall
+launcher.py     ← start bundlu a diagnostické logy
+scripts/build_release.py ← sestavení, licence, ZIP a kontrolní součet
+DISTRIBUTION.md ← podpis Apple, licence a postup distribuce
+tests/          ← regrese enginu, vláken a GUI
 CLAUDE.md        ← poznámky pro Claude Code
 ```
+
+Web žije v samostatném repozitáři `Lukynss/docs-writer-web`.
