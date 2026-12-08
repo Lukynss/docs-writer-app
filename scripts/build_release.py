@@ -29,7 +29,7 @@ def main():
         cached_source = args.license_cache / "Sources" / f"pynput-{metadata.version('pynput')}.tar.gz"
         if not cached_gpl.is_file() or not cached_source.is_file():
             parser.error("V cache chybí GPL nebo zdroj přesné nainstalované verze pynput")
-    tree = ast.parse((ROOT / "docs_writer.py").read_text())
+    tree = ast.parse((ROOT / "docs_writer.py").read_text(encoding="utf-8"))
     version = next(ast.literal_eval(n.value) for n in tree.body
                    if isinstance(n, ast.Assign)
                    and any(isinstance(t, ast.Name) and t.id == "APP_VERSION" for t in n.targets))
@@ -54,7 +54,8 @@ def main():
                     destination = licenses / f"{name}-{dist.version}" / str(entry)
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, destination)
-    for source in (Path(sys.base_prefix) / "lib/python3.12/LICENSE.txt",
+    py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    for source in (Path(sys.base_prefix) / f"lib/{py_ver}/LICENSE.txt",
                    Path(sys.base_prefix) / "lib/tk8.6/demos/license.terms"):
         if source.exists():
             shutil.copy2(source, licenses / f"Python-Tk-{source.name}")
