@@ -145,6 +145,26 @@ oprávnění (macOS může vyžadovat restart aplikace).
 Chyby spuštění najdeš v `~/Library/Logs/Docs Writer/startup.log`.
 Podpis Apple, licence kódu a placené klíče popisuje [DISTRIBUTION.md](DISTRIBUTION.md).
 
+## Nový vzhled (zatím nevydáno)
+
+- Minimalistický design postavený na původním logu: tmavě modré okno v odstínu
+  loga, jeho modrá jako jediný akcent a uprostřed list s ohnutým rohem jako
+  papír v logu. Právě dopsaný kousek textu je modrý s kurzorem — stejně jako
+  rozepsaný poslední řádek v logu. Všude systémové písmo SF.
+- Zdroj a průběh jsou jeden list. Po Startu je celý text nejdřív světle
+  šedý, napsaná část ztmavne a modrý kurzor jede za posledním napsaným
+  znakem (v pauze a přestávce bliká). Linka nahoře na listu ukazuje průběh.
+- Odpočet je kartička přímo na listu, chybějící oprávnění žlutý lístek
+  (jen dokud nejsou povolená). Na prázdném listu je hlavní akcí „Vložit
+  text“ a Start je ztlumený, dokud není co psát.
+- Ve stavovém řádku je odhad, jak dlouho bude psaní trvat, a za běhu
+  zbývající čas.
+- Skupiny v bočním panelu jdou sbalit; aplikace si pamatuje, které máš
+  otevřené. Historie dokumentu, zkratky a jazyk jsou ze začátku sbalené.
+- Když psaní zastavíš v půlce, zbytek zůstane šedý i po změně jazyka;
+  první úprava textu stav běhu vynuluje.
+- Logo a ikona aplikace zůstávají původní.
+
 ## Změny ve v3.2.1
 
 - Rychlost lze nastavit od 5 do 480 WPM po jednom WPM.
