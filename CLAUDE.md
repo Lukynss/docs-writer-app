@@ -58,8 +58,15 @@ top of `docs_writer.py` powers the in-app update check.
 
 Single file, three layers, top to bottom:
 
-1. **Theme constants, settings, i18n + `_type_char()`** — dark-mode color
-   palette; persisted user settings (`_load_settings`/`_save_settings` →
+1. **Theme constants, settings, i18n + `_type_char()`** — palette derived
+   from the original logo (`LOGO_BLUE` #4F6FFF → `LOGO_DEEP` #2A3D99): dark
+   logo-blue `DESK`/`SPINE` chrome, logo blue as the only accent (`PRIMARY`
+   for Start / caret / just-typed text, `LOGO_BLUE` for sliders and the
+   progress line), a cool-white `PAPER` page with a folded top-right corner
+   (`_page_fold`, like the paper in the logo), dark `INK` for typed text,
+   grey `PENCIL` for pending text and the last `FRESH_CHARS` typed characters
+   tagged `fresh` (blue, like the half-written last line in the logo).
+   System font (SF) everywhere; persisted user settings (`_load_settings`/`_save_settings` →
    `~/Library/Application Support/Docs Writer/settings.json`: `language`,
    `hotkey_toggle`, `hotkey_stop`); localization (`LANGUAGES` cs/en/de,
    `STRINGS` dict, `tr(key)` — ALL UI strings go through `tr()`; switching
@@ -82,15 +89,26 @@ Single file, three layers, top to bottom:
    `typo_chance` (adjacent-QWERTY typo + backspace fix), and
    `rev_breaks`/`rev_interval` — periodic 2.5–7 s "revision breaks" at word
    boundaries so Google Docs version history segments like human writing.
-3. **`DocsWriterApp`** — CustomTkinter window (dark theme): sidebar with a
-   scrollable settings area (5 style sliders + revision-breaks switch, a
-   KEYBOARD SHORTCUTS section where clicking a button records a new combo
-   via a one-off pynput listener, and a language picker cs/en/de),
-   Tutorial button (opens a `CTkToplevel` with localized usage docs incl.
-   a section on required macOS permissions), and a check-for-updates button
-   (queries the GitHub releases API off-thread, compares tags against
-   `APP_VERSION`, turns into a download button when newer). Source textbox
-   card left, read-only live-output mirror right, progress/ETA status bar.
+3. **`DocsWriterApp`** — CustomTkinter window: sidebar with collapsible
+   settings groups (`_section`, open/closed state persisted; Speed and Typing
+   style open by default, Document history / Keyboard shortcuts / Language
+   collapsed) holding 5 style sliders + revision-breaks switch, hotkey
+   buttons (click records a new combo via a one-off pynput listener) and a
+   segmented language picker cs/en/de; a "How it works" button (opens a
+   `CTkToplevel` with localized usage docs incl. required macOS permissions)
+   and a check-for-updates button (queries the GitHub releases API
+   off-thread, compares tags against `APP_VERSION`, turns into a download
+   button when newer). The main area is a sheet of paper with ONE textbox
+   (`self._src`): while typing, the text gets the `pending` tag (pencil grey)
+   and `_poll` strips it up to `engine.pos` (Tk `+Nc` counts Unicode code
+   points, but `Text.count` counts non-BMP chars twice — use `len()` of
+   `get()` for offsets); a 2 px blue caret frame (`_place_caret`,
+   `bordermode="outside"` because Text counts padx into its border) follows
+   the last typed glyph and blinks only while paused or on a break. The last run's result (`_last_result`, pending
+   offset, progress) survives a language rebuild and is cleared by the first
+   edit (`_reset_run_view`). Countdown is a card placed on the paper; the
+   yellow permissions note shows only while permissions are missing; on an
+   empty sheet "Paste text" is the filled primary action.
    Global hotkeys via `pynput.keyboard.GlobalHotKeys` (restarted by
    `_start_hotkeys()` whenever a binding changes): defaults ESC = stop,
    ⌃⇧V = start/pause — both work when another app is focused. `_on_start`
