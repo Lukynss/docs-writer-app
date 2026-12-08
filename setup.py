@@ -14,18 +14,22 @@ VERSION = next(ast.literal_eval(node.value) for node in tree.body
 OPTIONS = {
     "argv_emulation": False,
     "iconfile": "assets/icon.icns",
+    "resources": ["assets/icon_1024.png", "assets/icon.icns"],
     "plist": {
         "CFBundleName": "Docs Writer",
         "CFBundleIdentifier": "net.svasek.docswriter",
         "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION,
         "LSUIElement": False,
+        "NSInputMonitoringUsageDescription": (
+            "Docs Writer needs input monitoring access to detect global shortcut keys."
+        ),
         "NSAppleEventsUsageDescription": (
             "Docs Writer needs accessibility access to simulate keyboard input."
         ),
     },
-    "packages": ["pynput", "customtkinter"],
-    "includes": ["docs_writer", "licensing", "AppKit", "ApplicationServices"],
+    "packages": ["pynput", "customtkinter", "darkdetect", "PIL"],
+    "includes": ["docs_writer", "licensing", "AppKit", "ApplicationServices", "Quartz", "packaging"],
 }
 
 setup(
