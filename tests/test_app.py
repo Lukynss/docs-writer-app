@@ -144,15 +144,15 @@ class FocusTests(unittest.TestCase):
             self.assertEqual(seen, ["waiting"])
             self.assertEqual(desk.text(), "Konec. Dál.")
 
-    def _switch_and_return(self, cmd):
+    def _switch_and_return(self, *keys):
         """Přepnutí v libovolném okamžiku a po libovolně dlouhém stisku."""
         landed = 0
         text = self.TEXT[:60]
         for seed in range(400):
             hold = (0.02, 0.09, 0.24, 0.4, 1.5)[seed % 5]
             with simulation(seed=seed, wpm=480, rev_breaks=False, typo_chance=0.3) as (engine, desk, clock):
-                clock.at(0.5 + seed * 0.0013, lambda: desk.switch_to(OTHER, hold, cmd=cmd))
-                clock.at(5.0, lambda: desk.switch_to(DOC, hold, cmd=cmd))
+                clock.at(0.5 + seed * 0.0013, lambda: desk.switch_to(OTHER, hold, key=keys[seed % len(keys)]))
+                clock.at(5.0, lambda: desk.switch_to(DOC, hold, key=keys[seed % len(keys)]))
                 engine._run(text)
                 self.assertEqual(desk.text(), text, f"seed {seed}")
                 self.assertEqual(desk.text("Mail"), "", f"seed {seed}")
@@ -160,10 +160,11 @@ class FocusTests(unittest.TestCase):
         self.assertGreater(landed, 10)     # údery těsně po stisku test opravdu trefil
 
     def test_no_key_is_lost_or_doubled_while_a_click_switches_apps(self):
-        self._switch_and_return(cmd=False)
+        self._switch_and_return(0)
 
-    def test_no_key_is_lost_or_doubled_while_cmd_tab_switches_apps(self):
-        self._switch_and_return(cmd=True)
+    def test_no_key_is_lost_or_doubled_while_a_shortcut_switches_apps(self):
+        self._switch_and_return(Quartz.kCGEventFlagMaskCommand, Quartz.kCGEventFlagMaskAlternate,
+                                Quartz.kCGEventFlagMaskControl)
 
     def test_last_key_near_a_switch_is_typed_once(self):
         for step in range(150):
@@ -198,8 +199,27 @@ class FocusTests(unittest.TestCase):
             clock.advance(1)
             self.assertTrue(desk.watch.active())
             desk.watch._seen(None, Quartz.kCGEventTapDisabledByTimeout, None, None)
+            clock.advance(app.SWITCH_HOLD + 0.01)
             self.assertFalse(desk.watch.active())
             enable.assert_called_once()
+
+    def test_no_gap_while_a_long_press_is_being_released(self):
+        # Psací vlákno se smí zeptat i uprostřed zpracování puštění
+        with simulation() as (_, desk, clock):
+            answers = []
+
+            class Spy(type(desk.watch)):
+                def __setattr__(self, name, value):
+                    object.__setattr__(self, name, value)
+                    if name in ("_button", "_modifier", "_last") and pressed:
+                        answers.append(self.active())
+            pressed = False
+            desk.watch.notice(Quartz.kCGEventLeftMouseDown)
+            clock.advance(2)
+            desk.watch.__class__, pressed = Spy, True
+            desk.watch.notice(Quartz.kCGEventLeftMouseUp)
+            clock.advance(0.01)
+            self.assertEqual(set(answers), {True})
 
     def test_never_types_into_own_window(self):
         with simulation(**PLAIN) as (engine, desk, clock):

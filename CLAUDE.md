@@ -80,9 +80,9 @@ Single file, top to bottom:
    `_front_app` returns whoever really holds the keyboard: Spotlight-like panels
    take it while macOS still reports the document in front, so it also asks
    Accessibility (`_keyboard_pid`, 0.1 s timeout, never for our own process).
-   `SwitchWatch` is a listen-only event tap for mouse buttons (and ⌘ when Input
-   Monitoring happens to be granted). Measured on macOS 27: keys move to the new
-   app the moment the button or ⌘ is *released*, the front app is reported 3 to
+   `SwitchWatch` is a listen-only event tap for mouse buttons (and ⌘ ⌥ ⌃ when
+   Input Monitoring happens to be granted). Measured on macOS 27: keys move to the new
+   app the moment the button or key is *released*, the front app is reported 3 to
    100 ms later. So nothing is typed while it is held and for `SWITCH_HOLD`
    after. Keys sent just after the press still reach the document; do not
    retype them. `tests/support.py` simulates exactly this.

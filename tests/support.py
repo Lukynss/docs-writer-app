@@ -111,13 +111,13 @@ class Desk:
     def front(self, app_):
         self._front = self.focus = app_     # `focus` = kdo klávesy opravdu dostává
 
-    def switch_to(self, app_, hold=0.09, lag=0.03, cmd=False):
-        """Kliknutí nebo ⌘⇥ tak, jak se naměřilo na macOS 27: klávesy chodí do
+    def switch_to(self, app_, hold=0.09, lag=0.03, key=0):
+        """Kliknutí nebo zkratka (`key` = držený modifikátor) tak, jak se naměřilo na macOS 27: klávesy chodí do
         původní aplikace až do puštění, pak hned do nové; ohlášená je až po `lag`."""
-        down, up = ((Quartz.kCGEventFlagsChanged,) * 2 if cmd else
+        down, up = ((Quartz.kCGEventFlagsChanged,) * 2 if key else
                     (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp))
         self.pressed_at = now = self.clock.elapsed
-        self.watch.notice(down, Quartz.kCGEventFlagMaskCommand if cmd else 0)
+        self.watch.notice(down, key)
 
         def release():
             self.pressed_at, self.focus = None, app_

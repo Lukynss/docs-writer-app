@@ -1068,27 +1068,33 @@ def _front_app() -> tuple[int, str] | None:
         return pid, str(app.localizedName() or "")
 
 
+# Klávesy, kterými se přepínají aplikace a plochy nebo otevírá Spotlight
+_SWITCH_KEYS = (Quartz.kCGEventFlagMaskCommand | Quartz.kCGEventFlagMaskAlternate
+                | Quartz.kCGEventFlagMaskControl)
+
+
 class SwitchWatch:
     """Pozná, že se uživatel právě přepíná do jiné aplikace.
 
     Klávesy začnou chodit jinam ve chvíli, kdy uživatel pustí tlačítko myši
     nebo ⌘ (⌘⇥), ale novou aplikaci v popředí macOS ohlásí až o jednotky až
-    desítky milisekund později. Úder v téhle mezeře by skončil v cizí aplikaci,
-    proto se po celou dobu stisku a chvíli po něm nepíše. Dokud tlačítko drží,
-    dostává klávesy pořád dokument — úder těsně po stisku se tedy neztratí.
-    Znaky z klávesnice nevidí.
+    desítky milisekund později. Stejně se zkratkou s ⌘, ⌥ nebo ⌃ otevírá
+    Spotlight a jemu podobné panely nebo přepíná plocha. Úder v téhle mezeře
+    by skončil jinde, proto se po celou dobu stisku a chvíli po něm nepíše.
+    Dokud uživatel tlačítko drží, dostává klávesy pořád dokument — úder těsně
+    po stisku se tedy neztratí. Znaky z klávesnice nevidí.
     """
 
     def __init__(self):
-        self._last   = 0.0         # poslední pohyb tlačítka myši nebo modifikátoru
-        self._button = False       # drží se tlačítko myši
-        self._cmd    = False       # drží se ⌘
-        self._tap    = None
-        self._stop   = threading.Event()
+        self._last     = 0.0       # poslední pohyb tlačítka myši nebo modifikátoru
+        self._button   = False     # drží se tlačítko myši
+        self._modifier = False     # drží se ⌘, ⌥ nebo ⌃
+        self._tap      = None
+        self._stop     = threading.Event()
 
     def __enter__(self):
         self._stop.clear()
-        self._button = self._cmd = False
+        self._button = self._modifier = False
         threading.Thread(target=self._listen, daemon=True).start()
         return self
 
@@ -1097,8 +1103,10 @@ class SwitchWatch:
 
     def active(self) -> bool:
         """True = s dalším úderem počkat, než se ukáže, komu klávesy patří."""
-        since = time.monotonic() - self._last
-        return since < (HELD_LIMIT if self._button or self._cmd else SWITCH_HOLD)
+        # Pořadí je důležité: _seen() zapisuje čas dřív než příznaky, tady se
+        # čtou opačně. Jinak by při puštění proklouzl úder do nové aplikace.
+        hold = HELD_LIMIT if self._button or self._modifier else SWITCH_HOLD
+        return time.monotonic() - self._last < hold
 
     def _listen(self):
         try:
@@ -1121,14 +1129,14 @@ class SwitchWatch:
             logging.exception("Switch detection unavailable")
 
     def _seen(self, _proxy, kind, event, _info):
+        self._last = time.monotonic()
         if kind in (Quartz.kCGEventTapDisabledByTimeout, Quartz.kCGEventTapDisabledByUserInput):
-            self._button = self._cmd = False      # puštění mohlo mezitím utéct
+            self._button = self._modifier = False      # puštění mohlo mezitím utéct
             Quartz.CGEventTapEnable(self._tap, True)
             return event
         if kind != Quartz.kCGEventFlagsChanged:
             self._button = kind == Quartz.kCGEventLeftMouseDown
-        self._cmd  = bool(Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskCommand)
-        self._last = time.monotonic()
+        self._modifier = bool(Quartz.CGEventGetFlags(event) & _SWITCH_KEYS)
         return event
 
 
@@ -1208,7 +1216,7 @@ for _name in ("CGEventCreateKeyboardEvent", "CGEventSetFlags", "CGEventKeyboardS
               "CFMachPortInvalidate", "CFRunLoopAddSource", "CFRunLoopGetCurrent",
               "CFRunLoopRunInMode", "kCFRunLoopDefaultMode", "kCGSessionEventTap",
               "kCGHeadInsertEventTap", "kCGEventTapOptionListenOnly", "kCGEventLeftMouseDown",
-              "kCGEventLeftMouseUp", "kCGEventFlagsChanged", "kCGEventFlagMaskCommand",
+              "kCGEventLeftMouseUp", "kCGEventFlagsChanged",
               "kCGEventFlagMaskShift", "kCGEventTapDisabledByTimeout",
               "kCGEventTapDisabledByUserInput"):
     getattr(Quartz, _name)
@@ -1314,8 +1322,8 @@ REV_PAUSE    = (2.5, 7.0)     # délka přestávky na hranici slova (s)
 TYPO_NOTICE  = (0.12, 0.35)   # než si překlepu všimne (s)
 TYPO_FIX     = (0.08, 0.20)   # než po opravě pokračuje (s)
 RETURN_GRACE = 0.8            # po návratu do dokumentu počkat na umístění kurzoru (s)
-SWITCH_HOLD  = 0.25           # po kliknutí nebo ⌘ počkat, jestli se aplikace nepřepíná (s)
-HELD_LIMIT   = 10.0           # nejdéle takhle čekat na puštění tlačítka nebo ⌘ (s)
+SWITCH_HOLD  = 0.25           # po kliknutí nebo ⌘ ⌥ ⌃ počkat, jestli se aplikace nepřepíná (s)
+HELD_LIMIT   = 10.0           # nejdéle takhle čekat na puštění tlačítka nebo klávesy (s)
 BURST_CHANCE = 0.05           # rychlý výbuch znaků
 BURST_SPEED  = 0.4
 BREATH       = (0.15, 0.10, 0.35)   # nádech mezi slovy: šance, od, do (s)
