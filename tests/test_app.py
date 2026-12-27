@@ -6,6 +6,7 @@ a virtuálním časem (viz support.py).
 
 import json
 import os
+import random
 import sys
 import tempfile
 import threading
@@ -220,6 +221,28 @@ class FocusTests(unittest.TestCase):
             desk.watch.notice(Quartz.kCGEventLeftMouseUp)
             clock.advance(0.01)
             self.assertEqual(set(answers), {True})
+
+    def test_random_switches_pauses_and_typos_never_damage_the_text(self):
+        keys = (0, 0, Quartz.kCGEventFlagMaskCommand, Quartz.kCGEventFlagMaskControl)
+        for seed in range(300):
+            plan = random.Random(seed)
+            with simulation(seed=seed, wpm=480, typo_chance=0.3, rev_breaks=False) as (engine, desk, clock):
+                when = 0.3
+                for _ in range(plan.randint(2, 6)):
+                    when += plan.uniform(0.05, 1.5)
+                    if plan.random() < 0.5:
+                        style = dict(hold=plan.choice((0.02, 0.09, 0.5)), key=plan.choice(keys),
+                                     lag=plan.choice((0.003, 0.03, 0.1)))
+                        clock.at(when, lambda style=style: desk.switch_to(OTHER, **style))
+                        when += plan.uniform(0.7, 2.5)
+                        clock.at(when, lambda style=style: desk.switch_to(DOC, **style))
+                        when += 0.6
+                    else:
+                        clock.at(when, engine.toggle_pause)
+                        when += plan.uniform(0.1, 2)
+                        clock.at(when, engine.toggle_pause)
+                engine._run(self.TEXT)
+                self.assertEqual((desk.text(), desk.text("Mail")), (self.TEXT, ""), f"seed {seed}")
 
     def test_never_types_into_own_window(self):
         with simulation(**PLAIN) as (engine, desk, clock):
