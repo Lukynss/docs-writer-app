@@ -1,329 +1,566 @@
-"""Regrese spuštění, vláken a simulace; žádné klávesy se neposílají do macOS."""
+"""Testy bez okna: psaní, zkratky, nastavení, texty a licence.
 
+Žádné klávesy se neposílají do macOS; engine běží nad simulovanou plochou
+a virtuálním časem (viz support.py).
+"""
+
+import json
 import os
-import faulthandler
-import queue
+import sys
+import tempfile
 import threading
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import Mock, patch
 
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+
 import docs_writer as app
+import licensing
+from support import DOC, OTHER, OWN, PLAIN, simulation
+
+SAMPLE = "Příliš žluťoučký kůň úpěl ďábelské ódy. Ano, i s 😀 a 👨‍👩‍👧‍👦!\n\tKonec."
 
 
-class RuntimeTests(unittest.TestCase):
-    def test_unicode_uses_utf16_length(self):
-        with patch.object(app.Quartz, "CGEventCreateKeyboardEvent"), \
-             patch.object(app.Quartz, "CGEventPost"), \
-             patch.object(app.Quartz, "CGEventKeyboardSetUnicodeString") as setter:
-            app.type_char("😀")
-            self.assertEqual([call.args[1] for call in setter.call_args_list], [2, 2])
+# ── Psaní ─────────────────────────────────────────────────────────────────────
 
-    def test_accessibility_failure_does_not_claim_permission(self):
-        with patch("ApplicationServices.AXIsProcessTrustedWithOptions", side_effect=RuntimeError):
-            with self.assertLogs(level="ERROR"):
-                self.assertFalse(app._accessibility_ok())
+class TypingTests(unittest.TestCase):
+    def test_text_arrives_exactly(self):
+        with simulation(**PLAIN) as (engine, desk, _):
+            engine._run(SAMPLE)
+            self.assertEqual(desk.text(), SAMPLE)
+            self.assertEqual(engine.status, "completed")
+            self.assertEqual(engine.pos, len(SAMPLE))
 
-    def test_typing_failure_releases_busy_state(self):
-        engine = app.TypingEngine()
+    def test_text_arrives_exactly_with_every_human_effect(self):
+        text = "Autumn came early. Mist lay low, and smoke rose.\n" * 12
+        for seed in range(6):
+            with simulation(seed=seed, typo_chance=0.3, thinking_chance=0.2,
+                            rev_breaks=True, rev_interval=15) as (engine, desk, _):
+                engine._run(text)
+                self.assertEqual(desk.text(), text)
+                self.assertIn("⌫", [key for _, _, key in desk.log])
+
+    def test_typo_never_survives_a_stop(self):
+        # Zastavení v libovolném okamžiku nesmí v dokumentu nechat cizí písmeno
+        text = "hello world this is a test"
+        for step in range(80):
+            with simulation(seed=step, typo_chance=1.0, rev_breaks=False) as (engine, desk, clock):
+                clock.at(0.05 * step, engine.request_stop)
+                engine._run(text)
+                self.assertEqual(desk.text(), text[:engine.pos], f"stop v {0.05 * step:.2f} s")
+
+    def test_typo_left_by_focus_loss_is_fixed_on_continue(self):
+        with simulation(seed=3, typo_chance=1.0, rev_breaks=False) as (engine, desk, clock):
+            def leave():
+                desk.front = OTHER
+            clock.at(0.02, leave)
+            clock.at(3, engine.request_stop)
+            engine._run("abcdef")
+            self.assertEqual(engine.status, "stopped")
+            self.assertEqual(len(desk.text()), engine.pos + 1)   # překlep v dokumentu zůstal
+            self.assertEqual(desk.text("Mail"), "")
+            # Pokračování ho nejdřív smaže
+            desk.front = DOC
+            engine._stop_flag.clear()
+            engine.typo_chance = 0
+            engine._run("abcdef")
+            self.assertEqual(desk.text(), "abcdef")
+
+    def test_soft_newlines(self):
+        with simulation(**PLAIN, soft_newline=True) as (engine, desk, _):
+            engine._run("a\nb")
+            self.assertEqual([key for _, _, key in desk.log], ["a", "⇧↩", "b"])
+
+    def test_continue_from_position(self):
+        text = "Ahoj 😀 světe"
+        with simulation(**PLAIN) as (engine, desk, _):
+            engine.pos = 7
+            engine._run(text)
+            self.assertEqual(desk.text(), text[7:])
+            self.assertEqual(engine.status, "completed")
+
+    def test_empty_remainder_completes(self):
+        with simulation(**PLAIN) as (engine, desk, _):
+            engine._run("\x00")
+            self.assertEqual((engine.status, desk.text()), ("completed", ""))
+
+    def test_stop_before_first_character(self):
+        with simulation(**PLAIN) as (engine, desk, _):
+            engine.stop()
+            engine._run("test")
+            self.assertEqual(desk.log, [])
+            self.assertEqual(engine.status, "stopped")
+
+    def test_failure_is_reported_and_releases_busy_state(self):
+        engine = app.TypingEngine(front_app=lambda: DOC)
         with patch.object(engine, "_run", side_effect=RuntimeError("event failed")):
             with self.assertLogs(level="ERROR"):
                 engine._run_safely("test")
         self.assertEqual(engine.status, "error")
         self.assertFalse(engine.busy)
 
-    def test_stop_before_first_character(self):
-        engine = app.TypingEngine()
-        engine.stop()
-        with patch.object(app, "STARTUP_DELAY", 0), patch.object(app, "type_char") as send:
-            engine._run("test")
-            send.assert_not_called()
-        self.assertEqual(engine.status, "stopped")
 
-    def test_text_is_preserved(self):
-        engine = app.TypingEngine()
-        engine.typo_chance = 0
-        engine.rev_breaks = False
-        with patch.object(app, "STARTUP_DELAY", 0), \
-             patch.object(engine, "_sleep", return_value=False), \
-             patch.object(app, "type_char") as send:
-            engine._run("Příliš 😀\n\t")
-        self.assertEqual("".join(c.args[0] for c in send.call_args_list), "Příliš 😀\n\t")
-        self.assertEqual(engine.status, "completed")
+class FocusTests(unittest.TestCase):
+    """Klávesy smí dostat jen dokument, ve kterém psaní začalo."""
 
-    def test_all_languages_have_same_keys(self):
-        for language in app.LANGUAGES:
-            self.assertEqual(set(app.STRINGS[language]), set(app.STRINGS["cs"]))
+    TEXT = "The quick brown fox jumps over the lazy dog. " * 3
 
-    def test_hotkeys_enqueue_without_calling_tk(self):
-        ui = Mock()
-        ui._hotkeys = None
-        ui._hk = {"toggle": app.DEFAULT_HOTKEY_TOGGLE, "stop": app.DEFAULT_HOTKEY_STOP}
-        ui._ui_queue = queue.SimpleQueue()
-        with patch.object(app, "_input_monitoring_ok", return_value=True), \
-             patch.object(app, "_prime_keycode_context"), \
-             patch.object(app.keyboard, "GlobalHotKeys") as hotkeys:
-            app.DocsWriterApp._start_hotkeys(ui)
-            callback = hotkeys.call_args.args[0][app.DEFAULT_HOTKEY_TOGGLE]
-            thread = threading.Thread(target=callback)
-            thread.start()
-            thread.join(timeout=2)
-        ui.after.assert_not_called()
-        self.assertEqual(ui._ui_queue.get_nowait(), ui._on_toggle)
+    def test_switching_away_pauses_and_returns(self):
+        with simulation(**PLAIN) as (engine, desk, clock):
+            seen = []
+            def leave(): desk.front = OTHER
+            def peek(): seen.append((engine.status, engine.target_name))
+            def back(): desk.front = DOC
+            clock.at(2.0, leave)
+            clock.at(2.2, peek)
+            clock.at(9.0, back)
+            engine._run(self.TEXT)
+            self.assertEqual(desk.text(), self.TEXT)
+            self.assertEqual(desk.text("Mail"), "")
+            self.assertEqual(seen, [("waiting", "TextEdit")])
+            self.assertFalse([t for t, _, _ in desk.log if 2.05 < t < 9.0 + app.RETURN_GRACE - 0.1])
 
-    def test_post_key_clears_modifier_flags(self):
-        with patch.object(app.Quartz, "CGEventCreateKeyboardEvent", return_value=Mock()) as creator, \
-             patch.object(app.Quartz, "CGEventSetFlags") as flag_setter, \
-             patch.object(app.Quartz, "CGEventPost"), \
-             patch.object(app.time, "sleep"):
-            app._post_key(keycode=0, char="a")
-            self.assertEqual(creator.call_count, 2)
-            self.assertEqual(flag_setter.call_count, 2)
-            # Verify modifier flags were explicitly reset to 0
-            for call in flag_setter.call_args_list:
-                self.assertEqual(call.args[1], 0)
+    def test_leaving_during_a_long_pause_shows_up_immediately(self):
+        with simulation(typo_chance=0, thinking_chance=0, rev_breaks=False,
+                        sentence_pause=2.0) as (engine, desk, clock):
+            seen = []
+            first_dot = []
+            original = desk._press
+            def press(key):
+                original(key)
+                if key == "." and not first_dot:
+                    first_dot.append(clock.elapsed)
+                    clock.at(clock.elapsed + 0.1, lambda: setattr(desk, "front", OTHER))
+                    clock.at(clock.elapsed + 0.3, lambda: seen.append(engine.status))
+                    clock.at(clock.elapsed + 4.0, lambda: setattr(desk, "front", DOC))
+            with patch.object(app, "type_char", press):
+                engine._run("Konec. Dál.")
+            self.assertEqual(seen, ["waiting"])
+            self.assertEqual(desk.text(), "Konec. Dál.")
 
-    def test_hotkey_label_formatting(self):
-        self.assertEqual(app._hotkey_label("<ctrl>+<shift>+v"), "⌃⇧V")
-        self.assertEqual(app._hotkey_label("<esc>"), "ESC")
-        self.assertEqual(app._hotkey_label("<ctrl>++"), "⌃+")
-        self.assertEqual(app._hotkey_label("<cmd>+<alt>+a"), "⌘⌥A")
+    def test_never_types_into_own_window(self):
+        with simulation(**PLAIN) as (engine, desk, clock):
+            desk.front = (OWN, "Docs Writer")
+            seen = []
+            clock.at(3, lambda: seen.append((engine.status, engine.target)))
+            clock.at(5, lambda: setattr(desk, "front", DOC))
+            engine._run("text")
+            self.assertEqual(seen, [("waiting", None)])
+            self.assertEqual(desk.text("Docs Writer"), "")
+            self.assertEqual(desk.text(), "text")
 
-    def test_valid_hotkey_validation(self):
-        # Hotkeys with modifiers or special keys must be valid
-        self.assertTrue(app._valid_hotkey("<ctrl>+<shift>+v"))
-        self.assertTrue(app._valid_hotkey("<esc>"))
-        self.assertTrue(app._valid_hotkey("<ctrl>++"))
-        self.assertTrue(app._valid_hotkey("<cmd>+a"))
-        self.assertTrue(app._valid_hotkey("<ctrl>+<space>"))
-        # Bare letters or characters without modifiers must be rejected to prevent hijacking system typing
-        self.assertFalse(app._valid_hotkey("a"))
-        self.assertFalse(app._valid_hotkey("x"))
-        self.assertFalse(app._valid_hotkey(" "))
-        self.assertFalse(app._valid_hotkey("+"))
-        self.assertFalse(app._valid_hotkey(""))
+    def test_unknown_front_app_blocks_typing(self):
+        with simulation(**PLAIN) as (engine, desk, clock):
+            desk.front = None
+            clock.at(2, engine.request_stop)
+            engine._run("text")
+            self.assertEqual((engine.status, desk.log), ("stopped", []))
 
-    def test_grapheme_cluster_segmentation(self):
-        # Emojis with ZWJ sequence must stay in one unit
-        family = "👨‍👩‍👧‍👦"
-        self.assertEqual(app.split_graphemes(family), [family])
-        # Skin tone modifier must stay attached
-        thumbs = "👍🏽"
-        self.assertEqual(app.split_graphemes(thumbs), [thumbs])
-        # Czech accented letters
-        czech = "Příliš žluťoučký kůň"
-        self.assertEqual("".join(app.split_graphemes(czech)), czech)
+    def test_quitting_the_target_waits_for_explicit_continue(self):
+        with simulation(**PLAIN) as (engine, desk, clock):
+            def quit_target():
+                desk.alive.discard(DOC[0])
+                desk.front = OTHER
+            seen = []
+            clock.at(2.0, quit_target)
+            clock.at(4.0, lambda: seen.append((engine.status, engine.target)))
+            clock.at(5.0, engine.toggle_pause)
+            engine._run(self.TEXT)
+            self.assertEqual(seen, [("paused", None)])
+            # Až po výslovném pokračování píše dál do nové aplikace
+            self.assertEqual(desk.text() + desk.text("Mail"), self.TEXT)
 
-    def test_typing_engine_thread_safety_and_stop_restart(self):
-        engine = app.TypingEngine()
-        with patch.object(app, "STARTUP_DELAY", 0), \
-             patch.object(app, "type_char"), \
-             patch.object(app.time, "sleep"):
-            engine.start("hello")
+    def test_pause_freezes_and_resumes(self):
+        with simulation(**PLAIN) as (engine, desk, clock):
+            seen = []
+            clock.at(2.0, engine.toggle_pause)
+            clock.at(8.0, lambda: seen.append(engine.status))
+            clock.at(10.0, engine.toggle_pause)
+            engine._run(self.TEXT)
+            self.assertEqual(seen, ["paused"])
+            self.assertEqual(desk.text(), self.TEXT)
+            self.assertFalse([t for t, _, _ in desk.log if 2.1 < t < 10.0])
+
+    def test_pause_during_countdown_keeps_document_untouched(self):
+        with simulation(delay=4, **PLAIN) as (engine, desk, clock):
+            clock.at(1.5, engine.toggle_pause)
+            clock.at(20, engine.toggle_pause)
+            engine._run("ab")
+            self.assertGreater(desk.log[0][0], 20)
+            self.assertEqual(desk.text(), "ab")
+
+
+class TempoTests(unittest.TestCase):
+    TEXT = ("Autumn came earlier than anyone expected. Mist lay low over the meadows, "
+            "and thin blue smoke rose from the chimneys.\n") * 25
+
+    def _run(self, **style):
+        with simulation(**style) as (engine, desk, clock):
+            estimate = engine.estimate(app.TextStats(self.TEXT))
+            engine._run(self.TEXT)
+            self.assertEqual(desk.text(), self.TEXT)
+            return clock.elapsed, estimate
+
+    def test_speed_matches_the_slider(self):
+        for wpm in (40, 180, 480):
+            elapsed, _ = self._run(wpm=wpm, sentence_pause=0, **PLAIN)
+            real = len(self.TEXT) / 5 / (elapsed / 60)
+            self.assertAlmostEqual(real / wpm, 1.0, delta=0.08, msg=f"{wpm} WPM")
+
+    def test_estimate_matches_reality(self):
+        for wpm in (60, 180, 480):
+            ratios = []
+            for seed in range(5):
+                elapsed, estimate = self._run(wpm=wpm, seed=seed)
+                ratios.append(estimate / elapsed)
+            self.assertAlmostEqual(sum(ratios) / len(ratios), 1.0, delta=0.12, msg=f"{wpm} WPM")
+
+    def test_no_burst_after_a_stall(self):
+        # Uspání počítače uprostřed psaní nesmí vypustit dávku kláves
+        with simulation(wpm=180, jitter=0, **PLAIN) as (engine, desk, clock):
+            clock.at(1.0, lambda: setattr(clock, "now", clock.now + 30))
+            engine._run("abcdefghij" * 6)
+            after = [t for t, _, _ in desk.log if t > 30]
+            self.assertLess(len([t for t in after if t < after[0] + 0.3]), 8)
+
+    def test_stats_subtract(self):
+        whole = app.TextStats("Ahoj, světe.\nDál")
+        whole.subtract("Ahoj, ")
+        rest = app.TextStats("světe.\nDál")
+        for name in app.TextStats.__slots__:
+            self.assertEqual(getattr(whole, name), getattr(rest, name), name)
+
+
+class ThreadTests(unittest.TestCase):
+    """Skutečné vlákno i hodiny — jen bez kláves."""
+
+    def _engine(self):
+        engine = app.TypingEngine(front_app=lambda: DOC)
+        engine._own_pid = OWN
+        engine.wpm = 480
+        return engine
+
+    def test_stop_and_immediate_restart(self):
+        engine = self._engine()
+        with patch.object(app, "STARTUP_DELAY", 0), patch.object(app, "type_char"):
+            engine.start("hello " * 50)
             self.assertTrue(engine.busy)
             engine.stop()
             self.assertEqual(engine.status, "stopped")
-            # Rapid start immediately after stop should safely join and run cleanly
-            engine.start("world")
+            self.assertFalse(engine.busy)
+            engine.start("world " * 50)
             self.assertTrue(engine.busy)
             engine.stop()
 
-    def test_typing_engine_pause_and_resume(self):
-        engine = app.TypingEngine()
-        self.assertFalse(engine._pause_flag.is_set())
-        paused = engine.toggle_pause()
-        self.assertTrue(paused)
-        self.assertTrue(engine._pause_flag.is_set())
-        resumed = engine.toggle_pause()
-        self.assertFalse(resumed)
-        self.assertFalse(engine._pause_flag.is_set())
+    def test_restart_never_leaves_two_threads(self):
+        engine = self._engine()
+        with patch.object(app, "STARTUP_DELAY", 1), patch.object(app, "type_char"):
+            engine.start("první")
+            first = engine._thread
+            engine.stop()
+            engine.start("druhý")
+            self.assertIsNot(engine._thread, first)
+            self.assertFalse(first.is_alive())
+            self.assertEqual(engine.total, 5)
+            engine.stop()
 
-    def test_typo_generation_and_casing(self):
-        engine = app.TypingEngine()
-        engine.typo_chance = 1.0  # Force typos
-        # Upper case letter must produce upper case typo
-        wrong_upper = engine._typo_for("A")
-        self.assertIsNotNone(wrong_upper)
-        self.assertTrue(wrong_upper.isupper())
-        self.assertIn(wrong_upper.lower(), app._NEIGHBORS["a"])
-        # Non-ASCII or punctuation should return None without error
+    def test_run_keeps_the_mac_awake_and_releases_it(self):
+        import Foundation
+        info = Mock()
+        with patch.object(Foundation, "NSProcessInfo", Mock(processInfo=lambda: info)):
+            with app._keep_awake():
+                info.beginActivityWithOptions_reason_.assert_called_once()
+                info.endActivity_.assert_not_called()
+            info.endActivity_.assert_called_once()
+
+
+# ── Text a klávesy ────────────────────────────────────────────────────────────
+
+class TextTests(unittest.TestCase):
+    def test_prepare_text(self):
+        self.assertEqual(app.prepare_text("a\r\nb\rc\u2028d\u2029e\x0bf"), "a\nb\nc\nd\ne\nf")
+        self.assertEqual(app.prepare_text("a\x00\x1b\x7f\ufeffb\t"), "ab\t")
+        self.assertEqual(app.prepare_text("e\u0301"), "é")               # NFD z PDF
+        self.assertEqual(app.prepare_text("x\ud800y"), "xy")             # osamocený surrogate
+        self.assertEqual(app.prepare_text("👨‍👩‍👧 🇨🇿"), "👨‍👩‍👧 🇨🇿")
+
+    def test_graphemes(self):
+        for cluster in ("👨‍👩‍👧‍👦", "👍🏽", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "🇨🇿", "1️⃣", "❤️"):
+            self.assertEqual(app.split_graphemes(cluster), [cluster])
+        self.assertEqual(app.split_graphemes("🇨🇿🇩🇪"), ["🇨🇿", "🇩🇪"])
+        text = "Příliš žluťoučký kůň"
+        self.assertEqual("".join(app.split_graphemes(text)), text)
+
+    def test_unicode_uses_utf16_length(self):
+        with patch.object(app.Quartz, "CGEventCreateKeyboardEvent"), \
+             patch.object(app.Quartz, "CGEventSetFlags"), \
+             patch.object(app.Quartz, "CGEventPost"), \
+             patch.object(app.Quartz, "CGEventKeyboardSetUnicodeString") as setter:
+            app.type_char("😀")
+            self.assertEqual([call.args[1] for call in setter.call_args_list], [2, 2])
+
+    def _posted(self, action):
+        with patch.object(app.Quartz, "CGEventCreateKeyboardEvent", return_value=Mock()) as create, \
+             patch.object(app.Quartz, "CGEventSetFlags") as flags, \
+             patch.object(app.Quartz, "CGEventKeyboardSetUnicodeString") as text, \
+             patch.object(app.Quartz, "CGEventPost") as post, \
+             patch.object(app.time, "sleep"):
+            action()
+        return ([c.args[1:] for c in create.call_args_list],
+                [c.args[1] for c in flags.call_args_list], text.call_args_list, post.call_count)
+
+    def test_keys_ignore_held_modifiers(self):
+        created, flags, _, posted = self._posted(lambda: app.type_char("a"))
+        self.assertEqual((created, flags, posted), ([(0, True), (0, False)], [0, 0], 2))
+
+    def test_special_keys(self):
+        self.assertEqual(self._posted(lambda: app.type_char("\n"))[0][0][0], 36)
+        self.assertEqual(self._posted(lambda: app.type_char("\t"))[0][0][0], 48)
+        self.assertEqual(self._posted(app.press_backspace)[0][0][0], 51)
+        created, flags, _, _ = self._posted(app.press_soft_return)
+        self.assertEqual((created[0][0], flags), (36, [app.Quartz.kCGEventFlagMaskShift] * 2))
+
+    def test_nul_is_never_posted(self):
+        self.assertEqual(self._posted(lambda: app._post_key(char="\x00"))[3], 0)
+
+    def test_oversized_cluster_is_split(self):
+        zalgo = "a" + "\u0301" * 30
+        self.assertEqual(self._posted(lambda: app.type_char(zalgo))[3], 2 * len(zalgo))
+
+    def test_typo_candidates(self):
+        engine = app.TypingEngine(front_app=lambda: DOC)
+        engine.typo_chance = 1.0
+        wrong = engine._typo_for("A")
+        self.assertTrue(wrong.isupper())
+        self.assertIn(wrong.lower(), app._NEIGHBORS["a"])
         self.assertIsNone(engine._typo_for("č"))
         self.assertIsNone(engine._typo_for("!"))
 
-    def test_version_comparison_semver(self):
-        self.assertTrue(app._is_newer_version("3.2.2", "3.2.1"))
-        self.assertTrue(app._is_newer_version("3.3.0", "3.2.1"))
-        self.assertTrue(app._is_newer_version("4.0.0", "3.2.1"))
-        self.assertFalse(app._is_newer_version("3.2.1", "3.2.1"))
-        self.assertFalse(app._is_newer_version("3.2.0", "3.2.1"))
-        # Pre-releases (rc2) are strictly older than final release 3.2.1
-        self.assertFalse(app._is_newer_version("3.2.1-rc2", "3.2.1"))
 
-    def test_atomic_settings_save_and_load(self):
-        import tempfile
-        from pathlib import Path
-        with tempfile.TemporaryDirectory() as tmpdir:
-            test_file = os.path.join(tmpdir, "settings.json")
-            with patch.object(app, "CONFIG_DIR", tmpdir), \
-                 patch.object(app, "CONFIG_PATH", test_file):
-                self.assertEqual(app._load_settings(), {})
-                sample = {
-                    "language": "en",
-                    "wpm": 220,
-                    "jitter": 0.5,
-                    "rev_breaks": False
-                }
-                app._save_settings(sample)
-                loaded = app._load_settings()
-                self.assertEqual(loaded["language"], "en")
-                self.assertEqual(loaded["wpm"], 220)
-                self.assertEqual(loaded["jitter"], 0.5)
-                self.assertFalse(loaded["rev_breaks"])
+# ── Zkratky ───────────────────────────────────────────────────────────────────
 
-    def test_licensing_date_handling_and_offline_grace(self):
-        import licensing
-        from datetime import datetime, timezone, timedelta
-        # Valid recent date within grace period
-        recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
-        days = licensing._days_since(recent)
-        self.assertAlmostEqual(days, 5.0, delta=0.1)
+class HotkeyTests(unittest.TestCase):
+    def test_labels(self):
+        for spec, label in (("<ctrl>+<shift>+v", "⌃⇧V"), ("<esc>", "ESC"),
+                            ("<ctrl>++", "⌃+"), ("<cmd>+<alt>+a", "⌘⌥A"), ("<f5>", "F5")):
+            self.assertEqual(app._hotkey_label(spec), label)
 
-        # Future date (clock tampering or license.json modification) must return inf
-        future = (datetime.now(timezone.utc) + timedelta(days=100)).isoformat()
-        self.assertEqual(licensing._days_since(future), float("inf"))
+    def test_validation(self):
+        for spec in ("<ctrl>+<shift>+v", "<esc>", "<ctrl>++", "<cmd>+j", "<ctrl>+<space>", "<f5>"):
+            self.assertTrue(app._valid_hotkey(spec), spec)
+        # Samotný znak nebo Shift+znak by zablokoval psaní v celém systému
+        for spec in ("a", " ", "+", "", "<shift>+a", "<shift>+<space>", "<ctrl>", "<foo>+a",
+                     "<ctrl>+ab", None, 5):
+            self.assertFalse(app._valid_hotkey(spec), spec)
 
-        # Corrupted / invalid date types must return inf instead of crashing
-        self.assertEqual(licensing._days_since(""), float("inf"))
-        self.assertEqual(licensing._days_since(None), float("inf"))
-        self.assertEqual(licensing._days_since("invalid-date-string"), float("inf"))
-
-    def test_hotkeys_collide(self):
-        # Different modifier order represents identical hotkey
-        self.assertTrue(app._hotkeys_collide("<ctrl>+<shift>+v", "<shift>+<ctrl>+v"))
-        self.assertTrue(app._hotkeys_collide("<cmd>+<alt>+s", "<alt>+<cmd>+s"))
-        # Disjoint keys do not collide
-        self.assertFalse(app._hotkeys_collide("<cmd>+s", "<cmd>+p"))
+    def test_collisions(self):
+        self.assertTrue(app._hotkeys_collide("<ctrl>+<shift>+v", "<shift>+<Ctrl>+V"))
         self.assertFalse(app._hotkeys_collide("<ctrl>+<shift>+v", "<ctrl>+v"))
         self.assertFalse(app._hotkeys_collide("<esc>", "<tab>"))
-        # Case insensitive check
-        self.assertTrue(app._hotkeys_collide("<Ctrl>+<Shift>+V", "<ctrl>+<shift>+v"))
+        self.assertFalse(app._hotkeys_collide("nesmysl", "nesmysl"))
 
-    def test_null_byte_sanitization(self):
-        engine = app.TypingEngine()
-        with patch.object(app, "STARTUP_DELAY", 0), \
-             patch.object(engine, "_sleep", return_value=False), \
-             patch.object(app, "type_char") as mock_type:
-            engine._run("a\x00b\x00c")
-            typed = "".join(call.args[0] for call in mock_type.call_args_list)
-            self.assertEqual(typed, "abc")
+    def test_system_shortcuts_are_reserved(self):
+        for spec in ("<cmd>+c", "<cmd>+v", "<cmd>+q", "<cmd>+<space>", "<shift>+<cmd>+z"):
+            self.assertTrue(app._reserved_hotkey(spec), spec)
+        self.assertFalse(app._reserved_hotkey(app.DEFAULT_HOTKEY_TOGGLE))
 
-        # Test _post_key rejects null char
-        with patch.object(app.Quartz, "CGEventCreateKeyboardEvent") as mock_event:
-            app._post_key(keycode=0, char="\x00")
-            mock_event.assert_not_called()
+    def test_every_named_key_has_a_code(self):
+        for spec in ("<esc>", "<f1>", "v", "1"):
+            self.assertIsInstance(app._keycode_for(spec), int)
 
-    def test_grapheme_subdivision_flags(self):
-        england_flag = "🏴󠁧󠁢󠁥󠁮󠁧󠁿"
-        clusters = app.split_graphemes(england_flag)
-        self.assertEqual(clusters, [england_flag])
+    def test_real_registration_and_conflict(self):
+        """Neobvyklá zkratka se zaregistruje; podruhé ji macOS odmítne."""
+        spec = "<ctrl>+<alt>+<shift>+<cmd>+<f19>"
+        first, second = app.GlobalHotkeys(Mock()), app.GlobalHotkeys(Mock())
+        try:
+            self.assertTrue(first.set("toggle", spec))
+            with self.assertLogs(level="WARNING"):
+                self.assertFalse(second.set("toggle", spec))
+            first.clear("toggle")
+            self.assertTrue(second.set("toggle", spec))
+        finally:
+            first.close()
+            second.close()
 
-    def test_licensing_trial_day_one_is_not_eight(self):
-        import licensing
+    def test_stop_hotkey_only_sets_engine_flags(self):
+        # Volá se uprostřed smyčky Tk — sáhnout na Tk by shodilo Python
+        ui = Mock()
+        app.DocsWriterApp._hotkey_pressed(ui, "stop")
+        ui.engine.request_stop.assert_called_once_with()
+        ui.after.assert_not_called()
+
+    def test_start_hotkey_goes_through_the_queue(self):
+        ui = Mock()
+        ui.engine.busy = False
+        app.DocsWriterApp._hotkey_pressed(ui, "toggle")
+        ui._ui_queue.put.assert_called_once_with(ui._start_from_hotkey)
+        ui.after.assert_not_called()
+
+
+# ── Nastavení, texty, aktualizace, licence ────────────────────────────────────
+
+class SettingsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "dir", "settings.json")
+        for name, value in (("CONFIG_DIR", os.path.dirname(self.path)), ("CONFIG_PATH", self.path)):
+            patcher = patch.object(app, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_round_trip_leaves_no_temporary_files(self):
+        self.assertEqual(app._load_settings(), {})
+        cfg = {"language": "en", "wpm": 220, "rev_breaks": False}
+        app._save_settings(cfg)
+        self.assertEqual(app._load_settings(), cfg)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["settings.json"])
+
+    def test_damaged_file_is_ignored(self):
+        os.makedirs(os.path.dirname(self.path))
+        for content in ("", "{", "[1, 2]", "null", "\x00\xff"):
+            with open(self.path, "w", encoding="latin-1") as f:
+                f.write(content)
+            self.assertEqual(app._load_settings(), {})
+
+    def test_numbers_are_clamped(self):
+        limits = app.STYLE_LIMITS["wpm"]
+        for value in ("180", None, True, float("nan"), float("inf"), [], {}):
+            self.assertEqual(app._number(value, *limits), 180)
+        self.assertEqual(app._number(99999, *limits), 480)
+        self.assertEqual(app._number(-3, *limits), 5)
+
+    def test_defaults_are_inside_limits(self):
+        engine = app.TypingEngine(front_app=lambda: DOC)
+        for name, (low, high, default) in app.STYLE_LIMITS.items():
+            self.assertTrue(low <= default <= high, name)
+            self.assertEqual(getattr(engine, name), default, name)
+
+
+class StringTests(unittest.TestCase):
+    def test_languages_share_keys_and_placeholders(self):
+        import re
+        fields = lambda text: sorted(re.findall(r"{(\w+)}", text))
+        for lang in app.LANGUAGES:
+            self.assertEqual(set(app.STRINGS[lang]), set(app.STRINGS["cs"]))
+            for key, text in app.STRINGS[lang].items():
+                self.assertTrue(text.strip(), f"{lang}/{key}")
+                self.assertEqual(fields(text), fields(app.STRINGS["cs"][key]), f"{lang}/{key}")
+
+    def test_every_used_key_exists_and_none_is_left_over(self):
+        import re
+        folder = Path(app.__file__).parent
+        source = "".join((folder / name).read_text(encoding="utf-8")
+                         for name in ("docs_writer.py", "licensing.py"))
+        start, end = source.index("STRINGS = {"), source.index("def tr(")
+        body = source[:start] + source[end:]
+        quoted = set(re.findall(r"""["']([a-z][a-z0-9_]*)["']""", body))
+        dynamic = tuple(re.findall(r'tr\(f"([a-z_]+)\{', body))
+        for key in re.findall(r'\btr\("([a-z0-9_]+)"\)', body):
+            self.assertIn(key, app.STRINGS["cs"])
+        unused = [k for k in app.STRINGS["cs"] if k not in quoted and not k.startswith(dynamic)]
+        self.assertEqual(unused, [])
+
+    def test_panel_texts_fit(self):
+        from AppKit import NSAttributedString, NSFont, NSFontAttributeName
+        def width(text, font):
+            return NSAttributedString.alloc().initWithString_attributes_(
+                text, {NSFontAttributeName: font}).size().width
+        small = NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.0)
+        bold = NSFont.systemFontOfSize_weight_(13, 0.3)
+        room = app.RunPanel.WIDTH - 62 - 90 - 4
+        for lang, strings in app.STRINGS.items():
+            for key in ("panel_countdown_sub", "panel_waiting_sub"):
+                self.assertLessEqual(width(strings[key], small), room, f"{lang}/{key}")
+            for key in ("panel_no_text_sub", "panel_perm_sub"):
+                self.assertLessEqual(width(strings[key], small), room + 72, f"{lang}/{key}")
+            for text in (strings["panel_countdown"],
+                         strings["badge_waiting_app"].format(app="Microsoft Word")):
+                self.assertLessEqual(width(text, bold), room, f"{lang}/{text}")
+
+
+class UpdateTests(unittest.TestCase):
+    def test_version_comparison(self):
+        for newer, older in (("3.2.2", "3.2.1"), ("3.10.0", "3.9.9"), ("4.0", "3.2.1"),
+                             ("3.2.1", "3.2.1-rc2")):
+            self.assertTrue(app._is_newer_version(newer, older), newer)
+            self.assertFalse(app._is_newer_version(older, newer), older)
+        self.assertFalse(app._is_newer_version("3.2.1", "3.2.1"))
+        self.assertFalse(app._is_newer_version("", "3.2.1"))
+        self.assertFalse(app._is_newer_version("nesmysl", "3.2.1"))
+
+    def _fetch(self, payload, quiet=False):
+        ui = Mock()
+        response = Mock()
+        response.__enter__ = lambda s: s
+        response.__exit__ = lambda *a: False
+        response.read.return_value = json.dumps(payload).encode()
+        with patch.object(app.urllib.request, "urlopen", return_value=response):
+            app.DocsWriterApp._fetch_update(ui, quiet)
+        ui._ui_queue.put.call_args.args[0]()
+        return ui._update_checked.call_args.args[0]
+
+    def test_new_release(self):
+        url = f"{app.RELEASES_URL}/tag/v99.0.0"
+        self.assertEqual(self._fetch({"tag_name": "v99.0.0", "html_url": url}),
+                         {"state": "new", "version": "99.0.0", "url": url})
+
+    def test_foreign_link_is_not_opened(self):
+        for url in ("https://evil.example/x", "file:///etc/passwd", None):
+            self.assertEqual(self._fetch({"tag_name": "v99.0.0", "html_url": url})["url"],
+                             app.RELEASES_URL)
+
+    def test_broken_answer(self):
+        for payload in ({}, [], {"tag_name": None}):
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(self._fetch(payload), {"state": "failed"})
+            with self.assertLogs(level="WARNING"):
+                self.assertIsNone(self._fetch(payload, quiet=True))
+
+
+class PermissionTests(unittest.TestCase):
+    def test_failed_check_does_not_claim_permission(self):
+        with patch("ApplicationServices.AXIsProcessTrustedWithOptions", side_effect=RuntimeError):
+            with self.assertLogs(level="ERROR"):
+                self.assertFalse(app._accessibility_ok())
+
+    def test_source_run_never_resets_permissions(self):
+        with patch.object(app.subprocess, "run") as run:
+            app._reset_own_permission()
+            run.assert_not_called()
+
+    def test_bundle_resets_only_itself(self):
+        with patch.object(app, "_is_bundled", return_value=True), \
+             patch.object(app.subprocess, "run") as run:
+            app._reset_own_permission()
+            self.assertEqual(run.call_args.args[0],
+                             ["/usr/bin/tccutil", "reset", "Accessibility", app.BUNDLE_ID])
+
+
+class LicensingTests(unittest.TestCase):
+    def test_disabled_paywall_touches_nothing(self):
+        with patch.object(licensing, "_load") as load:
+            self.assertFalse(licensing.LICENSING_ENABLED)
+            self.assertTrue(licensing.allow_typing())
+            load.assert_not_called()
+
+    def test_dates(self):
+        now = datetime.now(timezone.utc)
+        self.assertAlmostEqual(licensing._days_since((now - timedelta(days=5)).isoformat()),
+                               5.0, delta=0.1)
+        for value in ((now + timedelta(days=100)).isoformat(), "", None, "nesmysl"):
+            self.assertEqual(licensing._days_since(value), float("inf"))
+
+    def test_trial_starts_with_seven_days(self):
         with patch.object(licensing, "LICENSING_ENABLED", True), \
-             patch.object(licensing, "_load", return_value={"first_run": licensing._now_utc().isoformat()}):
+             patch.object(licensing, "_load",
+                          return_value={"first_run": licensing._now_utc().isoformat()}):
             state = licensing.get_state()
-            self.assertEqual(state.status, "trial")
-            self.assertEqual(state.days_left, 7)
-
-
-@unittest.skipUnless(os.environ.get("DOCS_WRITER_GUI_TEST") == "1", "opt-in macOS GUI test")
-class WindowTests(unittest.TestCase):
-    def test_window_permissions_editing_and_language(self):
-        faulthandler.dump_traceback_later(15, repeat=False)
-        with patch.object(app, "_load_settings", return_value={}), \
-             patch.object(app, "_save_settings"), \
-             patch.object(app, "_accessibility_ok", return_value=False), \
-             patch.object(app, "_input_monitoring_ok", return_value=False):
-            ui = app.DocsWriterApp()
-            try:
-                ui.update()
-                self.assertTrue(ui.winfo_viewable())
-                from AppKit import (NSWindowStyleMaskFullSizeContentView,
-                                    NSWindowTitleHidden, NSWindowCloseButton,
-                                    NSWindowMiniaturizeButton, NSWindowZoomButton)
-                native = ui._native_window
-                self.assertIsNotNone(native)
-                self.assertEqual(native.titleVisibility(), NSWindowTitleHidden)
-                self.assertTrue(native.titlebarAppearsTransparent())
-                self.assertTrue(native.styleMask() & NSWindowStyleMaskFullSizeContentView)
-                for button in (NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton):
-                    self.assertFalse(native.standardWindowButton_(button).isHidden())
-                    self.assertTrue(native.standardWindowButton_(button).isEnabled())
-                origin = (ui.winfo_x(), ui.winfo_y())
-                ui._begin_window_drag(Mock(x_root=100, y_root=100))
-                self.assertIsNotNone(ui._drag_origin)
-                ui._drag_window(Mock(x_root=120, y_root=110))
-                ui.update()
-                self.assertEqual(ui.winfo_x(), origin[0] + 20)
-                self.assertEqual(ui.winfo_y(), origin[1] + 10)
-                ui._end_window_drag(Mock())
-                self.assertIsNone(ui._drag_origin)
-                ui.geometry(f"+{origin[0]}+{origin[1]}")
-                self.assertEqual(ui._start_btn.cget("state"), "disabled")
-                self.assertEqual(ui._acc_label.cget("text"), app.tr("acc_off"))
-                self.assertIsNone(ui._hotkeys)
-                ui._src_in(None)
-                ui._src.insert("0.0", "Příliš žluťoučký 😀")
-                ui._update_src_count()
-                self.assertEqual(ui._start_btn.cget("state"), "normal")
-                for language in app.LANGUAGES.values():
-                    ui._on_language(language)
-                    ui.geometry("980x620")
-                    ui.update()
-                    self.assertEqual(ui._src.get("0.0", "end-1c"), "Příliš žluťoučký 😀")
-                    self.assertEqual(native.titleVisibility(), NSWindowTitleHidden)
-                    self.assertTrue(native.styleMask() & NSWindowStyleMaskFullSizeContentView)
-                    self.assertGreater(ui._src.winfo_width(), 200)
-                    self.assertGreater(ui._page.winfo_width(), 400)
-                    self.assertGreater(ui._start_btn.winfo_width(), 100)
-                    ui._open_tutorial()
-                    ui.update()
-                    self.assertTrue(ui._tut_win.winfo_exists())
-                ui._clear_text()
-                self.assertEqual(ui._start_btn.cget("state"), "disabled")
-            finally:
-                ui._on_close()
-                faulthandler.cancel_dump_traceback_later()
-
-
-    def test_stopped_run_survives_language_switch(self):
-        with patch.object(app, "_load_settings", return_value={}), \
-             patch.object(app, "_save_settings"), \
-             patch.object(app, "_accessibility_ok", return_value=False), \
-             patch.object(app, "_input_monitoring_ok", return_value=False):
-            ui = app.DocsWriterApp()
-            try:
-                ui.update()
-                ui._src_in(None)
-                ui._src.insert("0.0", "Ahoj 😀 světe, jak se máš?")
-                ui.update()
-                # Zastaveno po 8 znacích: zbytek zůstává „tužkou“
-                ui._src._textbox.tag_add("pending", "1.0+8c", "end")
-                ui._target_progress = 0.3
-                ui._show_result("stopped")
-                ui._on_language(app.LANGUAGES["en"])
-                ui.update()
-                tb = ui._src._textbox
-                self.assertEqual(tb.get("1.0", tb.tag_nextrange("pending", "1.0")[0]),
-                                 "Ahoj 😀 s")
-                self.assertEqual(ui._badge.cget("text"), app.tr("badge_stopped"))
-                self.assertEqual(ui._pct_lbl.cget("text"), "30 %")
-                # Úprava textu běh zapomene
-                ui._src.insert("end", "!")
-                ui.update()
-                self.assertEqual(tb.tag_nextrange("pending", "1.0"), ())
-                self.assertEqual(ui._badge.cget("text"), app.tr("badge_ready"))
-            finally:
-                ui._on_close()
+            self.assertEqual((state.status, state.days_left), ("trial", 7))
 
 
 if __name__ == "__main__":

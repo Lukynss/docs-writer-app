@@ -108,10 +108,11 @@ def _days_since(iso: str) -> float:
 def verify_key(key: str, increment: bool = False) -> tuple[bool, str]:
     """Ověří klíč online. Vrací (ok, zpráva). Volat mimo UI vlákno!
 
+    Zpráva je klíč do STRINGS v docs_writer.py, přeloží ji až UI.
     ok=False s prázdnou zprávou = chyba sítě (klíč se nezahazuje, platí grace).
     """
     if not key or not isinstance(key, str) or not key.strip():
-        return False, "Neplatný licenční klíč."
+        return False, "lic_msg_invalid"
     body = urllib.parse.urlencode({
         "product_id": GUMROAD_PRODUCT_ID,
         "license_key": key.strip(),
@@ -126,17 +127,17 @@ def verify_key(key: str, increment: bool = False) -> tuple[bool, str]:
             resp = json.load(r)
     except urllib.error.HTTPError as e:
         if e.code in (400, 404, 422):
-            return False, "Neplatný licenční klíč."
+            return False, "lic_msg_invalid"
         return False, ""
     except (OSError, ValueError):
         return False, ""
 
     if not isinstance(resp, dict) or not resp.get("success"):
-        return False, "Neplatný licenční klíč."
+        return False, "lic_msg_invalid"
 
     p = resp.get("purchase") or {}
     if p.get("refunded") or p.get("chargebacked") or p.get("disputed"):
-        return False, "Licence byla vrácena / stornována."
+        return False, "lic_msg_refunded"
     return True, ""
 
 
@@ -154,7 +155,7 @@ def get_state() -> LicenseState:
             if _days_since(data.get("last_verified", "")) <= OFFLINE_GRACE_DAYS:
                 return LicenseState("licensed")
             return LicenseState("expired",
-                                message="Licenci se dlouho nepodařilo ověřit online.")
+                                message="lic_msg_offline")
 
         if "first_run" not in data:
             data["first_run"] = _now_utc().isoformat()
@@ -162,7 +163,7 @@ def get_state() -> LicenseState:
         left = TRIAL_DAYS - _days_since(data["first_run"])
         if left > 0:
             return LicenseState("trial", days_left=max(1, min(TRIAL_DAYS, math.ceil(left))))
-        return LicenseState("expired", message="Zkušební doba vypršela.")
+        return LicenseState("expired", message="lic_msg_trial_over")
 
 
 def allow_typing() -> bool:
@@ -171,7 +172,7 @@ def allow_typing() -> bool:
 
 
 def activate(key: str) -> tuple[bool, str]:
-    """Ověří a uloží klíč. Volat mimo UI vlákno. Vrací (ok, zpráva pro UI)."""
+    """Ověří a uloží klíč. Volat mimo UI vlákno. Vrací (ok, klíč zprávy do tr())."""
     ok, msg = verify_key(key, increment=True)
     if ok:
         with _lock:
@@ -179,8 +180,8 @@ def activate(key: str) -> tuple[bool, str]:
             data["license_key"] = key.strip()
             data["last_verified"] = _now_utc().isoformat()
             _save(data)
-        return True, "Licence aktivována, díky za podporu!"
-    return False, msg or "Ověření se nepodařilo — zkontroluj připojení k internetu."
+        return True, "lic_msg_activated"
+    return False, msg or "lic_msg_network"
 
 
 def deactivate():
