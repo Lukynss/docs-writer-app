@@ -2,6 +2,7 @@
 # Vykreslí 1024×1024 PNG ve stylu macOS Big Sur (zaoblený čtverec s okrajem):
 # modrý gradient v barvách aplikace, bílý dokument s řádky a psacím kurzorem.
 # Spuštění: .venv/bin/python assets/make_icon.py  → assets/icon_1024.png
+# (potřebuje Pillow; z PNG pak iconutil vyrobí icon.icns)
 from PIL import Image, ImageDraw, ImageFilter
 
 S = 1024
@@ -27,20 +28,28 @@ ImageDraw.Draw(mask).rounded_rectangle(
     [MARGIN, MARGIN, S - MARGIN, S - MARGIN], RADIUS, fill=255)
 img.paste(grad, (0, 0), mask)
 
-# měkký stín pod dokumentem
+# list papíru s ohnutým rohem vpravo nahoře — roh je opravdu odstřižený,
+# takže za ním (i ve stínu) prosvítá modrý podklad
+FOLD = 92
+X0, Y0, X1, Y1 = 322, 242, 702, 762
+
+
+def sheet(dx=0, dy=0):
+    m = Image.new("L", (S, S), 0)
+    md = ImageDraw.Draw(m)
+    md.rounded_rectangle([X0 + dx, Y0 + dy, X1 + dx, Y1 + dy], 40, fill=255)
+    md.polygon([(X1 - FOLD + dx, Y0 - 1 + dy), (X1 + 1 + dx, Y0 - 1 + dy),
+                (X1 + 1 + dx, Y0 + FOLD + dy)], fill=0)
+    return m
+
+
 shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-ImageDraw.Draw(shadow).rounded_rectangle(
-    [332, 262, 712, 782], 40, fill=(0, 0, 0, 90))
+shadow.paste((0, 0, 0, 90), (0, 0), sheet(10, 20))
 img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(18)))
+img.paste(PAPER + (255,), (0, 0), sheet())
 
 d = ImageDraw.Draw(img)
-
-# list papíru s ohnutým rohem vpravo nahoře
-FOLD = 92
-d.rounded_rectangle([322, 242, 702, 762], 40, fill=PAPER)
-d.polygon([(702 - FOLD, 242), (702, 242), (702, 242 + FOLD)],
-          fill=tuple(round(c * 0.82) for c in PAPER))
-d.polygon([(702 - FOLD, 242), (702 - FOLD, 242 + FOLD), (702, 242 + FOLD)],
+d.polygon([(X1 - FOLD, Y0), (X1 - FOLD, Y0 + FOLD), (X1, Y0 + FOLD)],
           fill=(205, 205, 212))
 
 # řádky textu; poslední rozepsaný řádek s kurzorem v barvě ACCENT
