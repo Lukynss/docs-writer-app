@@ -142,6 +142,37 @@ class FocusTests(unittest.TestCase):
             self.assertEqual(seen, ["waiting"])
             self.assertEqual(desk.text(), "Konec. Dál.")
 
+    def test_no_key_is_lost_while_a_click_switches_apps(self):
+        lost = 0
+        for seed in range(400):
+            with simulation(seed=seed, wpm=480, rev_breaks=False, typo_chance=0.3) as (engine, desk, clock):
+                clock.at(1.0 + seed * 0.0013, lambda: desk.click_to(OTHER))
+                clock.at(4.0, lambda: desk.click_to(DOC))
+                engine._run(self.TEXT[:60])
+                self.assertEqual(desk.text(), self.TEXT[:60], f"seed {seed}")
+                self.assertEqual(desk.text("Mail"), "")
+                lost += len(desk.lost)
+        self.assertGreater(lost, 10)       # test opravdu trefil mezeru
+
+    def test_last_key_lost_in_a_switch_is_typed_again(self):
+        hits = 0
+        for step in range(120):
+            with simulation(seed=5, wpm=480, jitter=0, **PLAIN) as (engine, desk, clock):
+                clock.at(0.15 + step * 0.001, lambda: desk.click_to(OTHER))
+                clock.at(3.0, lambda: desk.click_to(DOC))
+                engine._run("abcdefghij")
+                self.assertEqual(desk.text(), "abcdefghij", step)
+                hits += bool(desk.lost) and clock.elapsed > 3
+        self.assertGreater(hits, 0)
+
+    def test_click_inside_the_document_only_delays(self):
+        with simulation(**PLAIN) as (engine, desk, clock):
+            seen = []
+            clock.at(1.0, lambda: desk.click_to(DOC))
+            clock.at(1.1, lambda: seen.append(engine.status))
+            engine._run(self.TEXT)
+            self.assertEqual((desk.text(), seen), (self.TEXT, ["typing"]))
+
     def test_never_types_into_own_window(self):
         with simulation(**PLAIN) as (engine, desk, clock):
             desk.front = (OWN, "Docs Writer")

@@ -2,6 +2,8 @@
 # DOCS WRITER — minimalistický editor, který text napíše za tebe
 # =============================================================================
 
+import bisect
+import collections
 import contextlib
 import ctypes
 import json
@@ -1038,6 +1040,69 @@ def _front_app() -> tuple[int, str] | None:
         return int(app.processIdentifier()), str(app.localizedName() or "")
 
 
+class SwitchWatch:
+    """Pozná, že se uživatel právě přepíná do jiné aplikace.
+
+    Novou aplikaci v popředí hlásí macOS až desítky milisekund po kliknutí,
+    klávesy tam ale míří hned — úder v téhle mezeře by se ztratil. Během psaní
+    proto sleduje čas kliknutí a držení ⌘ (⌘⇥). Znaky z klávesnice nevidí.
+    """
+
+    def __init__(self):
+        self.pressed_at = 0.0      # poslední stisk tlačítka myši (monotonic)
+        self._last      = 0.0      # poslední pohyb tlačítka myši nebo modifikátoru
+        self._cmd       = False
+        self._tap       = None
+        self._stop      = threading.Event()
+
+    def __enter__(self):
+        self._stop.clear()
+        threading.Thread(target=self._listen, daemon=True).start()
+        return self
+
+    def __exit__(self, *_exc):
+        self._stop.set()
+
+    def active(self) -> bool:
+        """True = s dalším úderem počkat, než se ukáže, komu klávesy patří."""
+        since = time.monotonic() - self._last
+        return since < SWITCH_HOLD or (self._cmd and since < CMD_HOLD)
+
+    def _listen(self):
+        try:
+            kinds = [Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp]
+            # Modifikátory jen s už uděleným oprávněním — nikdy o další nežádat
+            if Quartz.CGPreflightListenEventAccess():
+                kinds.append(Quartz.kCGEventFlagsChanged)
+            self._tap = Quartz.CGEventTapCreate(
+                Quartz.kCGSessionEventTap, Quartz.kCGHeadInsertEventTap,
+                Quartz.kCGEventTapOptionListenOnly, sum(1 << k for k in kinds), self._seen, None)
+            if self._tap is None:
+                return
+            source = Quartz.CFMachPortCreateRunLoopSource(None, self._tap, 0)
+            Quartz.CFRunLoopAddSource(Quartz.CFRunLoopGetCurrent(), source,
+                                      Quartz.kCFRunLoopDefaultMode)
+            while not self._stop.is_set():
+                Quartz.CFRunLoopRunInMode(Quartz.kCFRunLoopDefaultMode, 0.25, False)
+            Quartz.CFMachPortInvalidate(self._tap)
+        except Exception:
+            logging.exception("Switch detection unavailable")
+
+    def _seen(self, _proxy, kind, event, _info):
+        if kind in (Quartz.kCGEventTapDisabledByTimeout, Quartz.kCGEventTapDisabledByUserInput):
+            Quartz.CGEventTapEnable(self._tap, True)
+            return event
+        now  = time.monotonic()
+        when = Quartz.CGEventGetTimestamp(event) * 1e-9     # přesnější než čas doručení
+        when = when if 0 <= now - when < 1 else now
+        if kind == Quartz.kCGEventLeftMouseDown:
+            self.pressed_at = when
+        elif kind == Quartz.kCGEventFlagsChanged:
+            self._cmd = bool(Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskCommand)
+        self._last = now
+        return event
+
+
 def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -1058,6 +1123,13 @@ def _activate_app(pid: int):
     if ours.respondsToSelector_("yieldActivationToApplication:"):
         ours.yieldActivationToApplication_(app)   # macOS 14+: předat aktivaci
     app.activateWithOptions_(0)
+    if not ours.isActive():
+        # Aplikaci na pozadí (klik v panelu, zkratka) macOS předchozí žádost
+        # odmítne; přes Zpřístupnění, které k psaní stejně máme, to jde.
+        with contextlib.suppress(Exception):
+            from ApplicationServices import (AXUIElementCreateApplication,
+                                             AXUIElementSetAttributeValue)
+            AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost", True)
 
 
 @contextlib.contextmanager
@@ -1098,6 +1170,20 @@ def prepare_text(text: str) -> str:
 # ── Klávesová simulace (Quartz) ───────────────────────────────────────────────
 STARTUP_DELAY = 4
 KEY_HOLD      = 0.006   # mikrodoba stisku pro spolehlivé zachycení v Electron/web aplikacích
+
+# PyObjC načítá jména až při prvním použití a dvě vlákna naráz to rozbije:
+# co používá psaní na pozadí, načíst hned tady na hlavním vlákně.
+for _name in ("CGEventCreateKeyboardEvent", "CGEventSetFlags", "CGEventKeyboardSetUnicodeString",
+              "CGEventPost", "CGEventTapCreate", "CGEventTapEnable", "CGEventGetTimestamp",
+              "CGEventGetFlags", "CGPreflightListenEventAccess", "CFMachPortCreateRunLoopSource",
+              "CFMachPortInvalidate", "CFRunLoopAddSource", "CFRunLoopGetCurrent",
+              "CFRunLoopRunInMode", "kCFRunLoopDefaultMode", "kCGSessionEventTap",
+              "kCGHeadInsertEventTap", "kCGEventTapOptionListenOnly", "kCGEventLeftMouseDown",
+              "kCGEventLeftMouseUp", "kCGEventFlagsChanged", "kCGEventFlagMaskCommand",
+              "kCGEventFlagMaskShift", "kCGEventTapDisabledByTimeout",
+              "kCGEventTapDisabledByUserInput"):
+    getattr(Quartz, _name)
+del _name
 
 _KEYCODE_RETURN    = 36
 _KEYCODE_TAB       = 48
@@ -1196,6 +1282,8 @@ REV_PAUSE    = (2.5, 7.0)     # délka přestávky na hranici slova (s)
 TYPO_NOTICE  = (0.12, 0.35)   # než si překlepu všimne (s)
 TYPO_FIX     = (0.08, 0.20)   # než po opravě pokračuje (s)
 RETURN_GRACE = 0.8            # po návratu do dokumentu počkat na umístění kurzoru (s)
+SWITCH_HOLD  = 0.25           # po kliknutí nebo ⌘ počkat, jestli se aplikace nepřepíná (s)
+CMD_HOLD     = 5.0            # nejdéle takhle čekat na puštění drženého ⌘ (s)
 BURST_CHANCE = 0.05           # rychlý výbuch znaků
 BURST_SPEED  = 0.4
 BREATH       = (0.15, 0.10, 0.35)   # nádech mezi slovy: šance, od, do (s)
@@ -1214,11 +1302,12 @@ class TypingEngine:
 
     ACTIVE = ("countdown", "waiting", "typing", "break", "paused")
 
-    def __init__(self, front_app=None):
+    def __init__(self, front_app=None, watch=None):
         self._stop_flag  = threading.Event()
         self._pause_flag = threading.Event()
         self._thread     = None
         self._front_app  = front_app or _front_app
+        self._watch      = watch or SwitchWatch()
         self._own_pid    = os.getpid()
 
         # Parametry stylu psaní (nastavují slidery v sidebaru, i za běhu)
@@ -1241,6 +1330,7 @@ class TypingEngine:
 
         self._due   = 0.0          # kdy má přijít další úder (monotonic)
         self._stray = False        # v dokumentu zůstal neopravený překlep
+        self._sent  = collections.deque(maxlen=20)   # poslední údery: (čas, druh, délka)
 
     @property
     def busy(self) -> bool:
@@ -1278,7 +1368,7 @@ class TypingEngine:
 
     def _run_safely(self, text: str):
         try:
-            with _keep_awake():
+            with _keep_awake(), self._watch:
                 self._run(text)
         except Exception:
             logging.exception("Typing failed")
@@ -1335,21 +1425,36 @@ class TypingEngine:
 
         next_break = self._next_break_at()
         prev = ""
-        last = len(units) - 1
-        for i, unit in enumerate(units):
+        starts = [self.pos]                # pozice, na které začíná každý úder
+        for unit in units:
+            starts.append(starts[-1] + len(unit))
+        typo_checked = -1
+        while True:
             if not self._gate():
                 return
-            wrong = self._typo_for(unit) if self.typo_chance > 0 and len(unit) == 1 else None
-            if wrong and not (self._typo(wrong) and self._gate()):
-                return
-
-            if unit == "\n" and self.soft_newline:
-                press_soft_return()
-            else:
-                type_char(unit)
-            self.pos += len(unit)
-            if i == last:
+            if self._stray:                # oprava se ztratila při přepínání
+                if not self._fix_typo():
+                    return
+                continue
+            i = bisect.bisect_left(starts, self.pos)
+            if i == len(units):
                 break
+            unit = units[i]
+            if i != typo_checked and self.typo_chance > 0 and len(unit) == 1:
+                typo_checked = i
+                wrong = self._typo_for(unit)
+                if wrong:
+                    if not self._typo(wrong):
+                        return
+                    continue
+
+            self._press(press_soft_return if unit == "\n" and self.soft_newline
+                        else lambda: type_char(unit), "char", len(unit))
+            self.pos += len(unit)
+            if i == len(units) - 1:
+                if self._last_key_landed():
+                    break
+                continue
 
             # Přestávka na hranici slova — člověk se taky zvedne od klávesnice
             if (self.rev_breaks and unit in (" ", "\n")
@@ -1383,7 +1488,9 @@ class TypingEngine:
             else:
                 front = self._front_app()
                 now = time.monotonic()
-                if self._accepts(front):
+                if self._accepts(front) and self._watch.active():
+                    pass                   # chvilku vyčkat, komu klávesy patří
+                elif self._accepts(front):
                     settled = settled or now
                     self.status = "typing"
                     if not blocked or now - settled >= RETURN_GRACE:
@@ -1393,6 +1500,8 @@ class TypingEngine:
                         return True
                 else:
                     blocked, settled = True, None
+                    if self.target is not None:
+                        self._take_back()
                     if self.target is not None and not _pid_alive(self.target):
                         # Cílová aplikace skončila: počkat na výslovné Pokračovat
                         self.target = None
@@ -1403,8 +1512,38 @@ class TypingEngine:
         self.status = "stopped"
         return False
 
+    # ── Údery ztracené při přepínání ─────────────────────────────────────────
+
+    def _press(self, key, kind: str, length: int = 0):
+        self._sent.append((time.monotonic(), kind, length))
+        key()
+
+    def _take_back(self) -> bool:
+        """Dokument ztratil fokus: údery odeslané až po kliknutí do něj
+        nedorazily, takže se po návratu napíšou znovu."""
+        clicked, lost = self._watch.pressed_at, False
+        while self._sent and self._sent[-1][0] > clicked > time.monotonic() - 1.5:
+            _, kind, length = self._sent.pop()
+            lost = True
+            if kind == "char":
+                self.pos -= length
+            else:                          # překlep nedorazil / nesmazal se
+                self._stray = kind == "fix"
+        self._sent.clear()
+        return lost
+
+    def _last_key_landed(self) -> bool:
+        """Po posledním znaku už na návrat do dokumentu nečekat — ledaže by
+        zrovna ten spadl do mezery při přepínání."""
+        self._stop_flag.wait(0.02)
+        while self._watch.active() and not self._stop_flag.is_set():
+            self._stop_flag.wait(0.02)
+        return self._accepts(self._front_app()) or not self._take_back()
+
+    # ── Překlepy ─────────────────────────────────────────────────────────────
+
     def _typo(self, wrong: str) -> bool:
-        type_char(wrong)
+        self._press(lambda: type_char(wrong), "typo")
         self._stray = True
         self._stop_flag.wait(random.uniform(*TYPO_NOTICE))
         return self._fix_typo()
@@ -1412,10 +1551,14 @@ class TypingEngine:
     def _fix_typo(self) -> bool:
         """Smaže překlep. Oprava má přednost i před Stopem a pauzou — v dokumentu
         nesmí zůstat znak, který do textu nepatří."""
+        while self._watch.active():
+            time.sleep(0.02)
         if self.target is None or not self._accepts(self._front_app()):
             if not self._gate():
                 return False       # smaže se, až se bude pokračovat
-        press_backspace()
+            if not self._stray:
+                return True        # překlep do dokumentu vůbec nedorazil
+        self._press(press_backspace, "fix")
         self._stray = False
         return not self._sleep(random.uniform(*TYPO_FIX))
 
@@ -1521,9 +1664,15 @@ class TextStats:
         self.letters = sum(map(text.lower().count, _NEIGHBORS))
 
     def subtract(self, text: str):
-        done = TextStats(text)
+        self._change(text, -1)
+
+    def add(self, text: str):
+        self._change(text, 1)
+
+    def _change(self, text: str, sign: int):
+        part = TextStats(text)
         for name in self.__slots__:
-            setattr(self, name, max(0, getattr(self, name) - getattr(done, name)))
+            setattr(self, name, max(0, getattr(self, name) + sign * getattr(part, name)))
 
 
 # ── Plovoucí panel nad dokumentem ─────────────────────────────────────────────
@@ -3191,6 +3340,12 @@ class DocsWriterApp(ctk.CTk):
     def _advance_ink(self):
         """Nově napsané znaky přejdou z tužky na inkoust, poslední svítí modře."""
         pos = self.engine.pos
+        if pos < self._ink_pos:            # úder se ztratil při přepínání, píše se znovu
+            back = self._run_text[pos:self._ink_pos]
+            self._ink_pos = pos
+            self._left.add(back)
+            self._tb.mark_set("typed", f"typed-{len(back)}c")
+            self._tb.tag_add("pending", "typed", "end")
         if pos <= self._ink_pos:
             return
         new = self._run_text[self._ink_pos:pos]
