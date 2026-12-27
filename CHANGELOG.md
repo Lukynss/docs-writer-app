@@ -1,4 +1,4 @@
-# Docs Writer 3.3.0 (zatím nevydáno)
+# Docs Writer 3.3.0
 
 ## Spolehlivější psaní
 
