@@ -1,203 +1,138 @@
 # Docs Writer
 
-> macOS nástroj který automaticky "píše" text do jakékoliv aplikace – znak po znaku, jako by to psal člověk.
+> Aplikace pro Mac, která vložený text napíše do jiné aplikace. Klávesu po klávese, tempem, které si nastavíš.
 
----
+Vložíš text, klikneš na Start a pak do dokumentu (Word, Google Docs, Pages,
+e-mail…). Docs Writer píše tam, kde bliká kurzor: s nestejnými prodlevami,
+pauzami po větách, občasným zamyšlením a překlepy, které hned opraví.
 
-## Co to dělá
+## Instalace
 
-Vložíš text, klikneš Start, přepneš se do jiného okna (Word, Google Docs, prohlížeč…) a aplikace začne text sama psát. Simuluje lidské psaní – náhodné prodlevy, pauzy po větách, občasné zastavení jako když člověk přemýšlí, a volitelně i překlepy které si hned opraví backspacem.
+Potřebuješ Mac s Apple Silicon (M1 a novější) a macOS 12 nebo novější.
 
----
+1. Stáhni `DocsWriter.zip` z [posledního vydání](https://github.com/Lukynss/docs-writer-app/releases/latest),
+   rozbal ho a přesuň **Docs Writer** do složky Aplikace.
+2. Aplikaci otevři. Není notarizovaná, takže ji macOS napoprvé zablokuje: klikni
+   na **Hotovo** a v **Nastavení systému → Soukromí a zabezpečení** dole na
+   **Přesto otevřít**.
+3. V aplikaci klikni na **Povolit** a v otevřeném seznamu zapni Docs Writer ve
+   **Zpřístupnění**. Je to jediné oprávnění, které potřebuje.
 
-## Požadavky
-
-- macOS
-- Python 3.12+
-
-```bash
-pip install -r requirements.txt
-```
-
----
-
-## Spuštění
-
-Hotový release **v3.2.1 pro Apple Silicon (M1 a novější)** je na
-[GitHub Releases](https://github.com/Lukynss/docs-writer-app/releases/latest).
-Stáhni `DocsWriter.zip`, rozbal ho a přesuň aplikaci do `/Applications`.
-Python je přibalený; není potřeba jej instalovat.
-
-Toto vydání má ad-hoc podpis, zatím nemá Apple notarizaci. Pokud macOS
-spuštění zablokuje, po pokusu o otevření použij **Nastavení systému →
-Soukromí a zabezpečení → Přesto otevřít** pro tuto aplikaci.
-Nevypínej ochranu Gatekeeper pro celý systém.
-
-Pro spuštění ze zdrojů:
+Tvrdí macOS, že je aplikace poškozená? Odstraň z ní značku karantény:
 
 ```bash
-cd "Docs writer"
-.venv/bin/python docs_writer.py
+xattr -dr com.apple.quarantine "/Applications/Docs Writer.app"
 ```
-
-> Nespouštěj přes `setup.py` – to je jen pro build `.app` bundlu. Změny v kódu se projeví jen při spuštění `.py` souboru přímo.
-
----
 
 ## Jak to použít
 
-1. Vlož nebo napiš text do textového pole
-2. Klikni **Start** (nebo zmáčkni **⌃⇧V** – funguje globálně)
-3. Máš **4 sekundy** na přepnutí do cílového okna
-4. Aplikace začne sama psát
-5. **⌃⇧V** = pauza / pokračovat, **ESC** nebo **Stop** = přerušit – obojí funguje i když je fokus v cílové aplikaci
+1. Vlož nebo napiš text na list.
+2. Klikni na **Start**, nebo zmáčkni **⌃⇧V** kdekoli v systému.
+3. Během čtyř sekund klikni do dokumentu na místo, kam se má psát.
+4. Průběh ukazuje malý panel nad dokumentem. Má i tlačítka Pauza a Stop, okno
+   aplikace proto můžeš schovat.
 
-Obě zkratky jdou změnit v sidebaru v sekci **KLÁVESOVÉ ZKRATKY** – klikni na
-tlačítko u akce a stiskni novou kombinaci. Uloží se a platí hned.
+| Zkratka | Co dělá |
+|---|---|
+| **⌃⇧V** | start, pauza a pokračování |
+| **ESC** | stop; aplikace si ji bere jen během psaní, jinak funguje normálně |
 
----
+Obě zkratky fungují i v ostatních aplikacích a změníš je v Nastavení (⌘,).
 
-## Nastavení stylu psaní
+**Když odejdeš jinam,** psaní počká a po návratu do dokumentu naváže. Klávesy
+dostává jen aplikace, ve které psaní začalo. Hlídá se celá aplikace, ne její
+panely a okna, takže kurzor v ní nepřesouvej, dokud není hotovo nebo nedáš pauzu.
 
-| Nastavení | Popis | Výchozí |
+**Po zastavení** zůstane nenapsaný zbytek šedý. **Pokračovat** naváže přesným
+znakem, **Od začátku** píše celý text znovu. Úprava textu místo zastavení zruší.
+
+## Styl psaní
+
+| Nastavení | Co mění | Výchozí |
 |---|---|---|
-| **WPM** | Rychlost psaní ve slovech za minutu (5–480, po 1 WPM) | 180 |
-| **Rozptyl úderů** | Jak nevyrovnané je tempo kláves (0 % = robot) | 45 % |
-| **Pauza po větě** | Základ zastavení po `.` `,` a novém odstavci | 0.6 s |
-| **Zamyšlení** | Šance na delší pauzu před slovem (0.5–1.8 s) | 6 % |
-| **Překlepy** | Šance na překlep (sousední klávesa) + oprava backspacem | 2 % |
-| **Revizní pauzy** | Delší přestávky (3–7 s) → historie verzí v Google Docs vypadá jako lidské psaní po částech | zapnuto, ~45 s |
+| **Slov za minutu** | tempo bez pauz, 5–480 po 1 WPM | 180 |
+| **Rozptyl úderů** | jak nerovnoměrné je tempo | 45 % |
+| **Pauza po větě** | základ pauzy po `.` `,` a novém odstavci | 0,6 s |
+| **Zamyšlení** | šance na zastavení 0,5–1,8 s před slovem | 6 % |
+| **Překlepy** | šance na sousední klávesu a hned opravu | 2 % |
+| **Delší přestávky** | 3–7 s mezi slovy, dokument se mezitím uloží | zapnuto, zhruba po 45 s |
 
-Všechno jde měnit i za běhu psaní. Tlačítko **📖 Tutoriál** v sidebaru
-vysvětluje k čemu co je (včetně toho, co je potřeba v macOS povolit),
-**⬆ Zkontrolovat aktualizace** porovná verzi s posledním GitHub releasem
-a nabídne stažení (vyžaduje nastavit `GITHUB_REPO` nahoře v
-`docs_writer.py`).
+Všechno jde měnit i během psaní. Odhad doby pod listem počítá i s pauzami.
 
-V sekci **NASTAVENÍ** jde přepnout jazyk celé aplikace – čeština,
-angličtina, němčina. Jazyk i vlastní zkratky se ukládají do
-`~/Library/Application Support/Docs Writer/settings.json`.
+V Nastavení (⌘,) jsou zkratky, panel nad dokumentem, nové řádky jako ⇧↩ (pro
+chaty, kde Enter odesílá zprávu), jazyk (čeština, angličtina, němčina)
+a kontrola aktualizací.
 
----
+## Co se kam ukládá a posílá
 
-## Jak funguje simulace psaní
+- Text zůstává v počítači a po ukončení aplikace se neuloží.
+- Nastavení je v `~/Library/Application Support/Docs Writer/settings.json`.
+- Jednou denně se aplikace zeptá GitHubu na poslední verzi. Neposílá text ani
+  nastavení a v Nastavení to jde vypnout.
+- Chyby se zapisují do `~/Library/Logs/Docs Writer/startup.log`, bez textu.
 
-| Mechanismus | Šance | Efekt |
-|---|---|---|
-| Základní prodleva | vždy | odvozená z WPM ± nastavitelný rozptyl |
-| Pauza po větě | vždy | 0.8–2× nastavené pauzy po `.` `!` `?` |
-| Pauza po čárce | vždy | 0.25–0.7× nastavené pauzy po `,` `;` `:` |
-| Pauza po odstavci | vždy | 0.7–1.5× nastavené pauzy po Enteru |
-| Nádech mezi slovy | 15 % | +0.1–0.35 s po mezeře |
-| Rychlý výbuch | 5 % | prodleva ×0.4 (známá kombinace kláves) |
-| Zamyšlení | nastavitelné | +0.5–1.8 s před slovem |
-| Překlep | nastavitelné | špatný znak → pauza → backspace → správný znak |
-| Revizní pauza | ~1× za interval | 2.5–7 s přestávka na hranici slova (kvůli historii verzí) |
+## Když něco nefunguje
 
----
+- **Nic se nepíše.** Chybí Zpřístupnění. Aplikace to ukáže žlutým lístkem
+  a tlačítkem **Povolit**.
+- **Po aktualizaci přestala psát.** macOS váže povolení na přesnou verzi
+  aplikace. Klikni na **Povolit** a zapni ji v seznamu znovu. Když nepomůže,
+  odeber ji tlačítkem **−** a přidej zpátky.
+- **Dokument text mění.** Automatické opravy, velká písmena a závorky dělá cílová
+  aplikace. Vypni je v ní.
 
-## Build standalone .app
+## Spuštění ze zdrojů
+
+Python 3.12 a novější, jen macOS:
 
 ```bash
-.venv/bin/python setup.py py2app
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python docs_writer.py
 ```
 
-`.app` se objeví ve složce `dist/`. Po každé změně kódu je potřeba znovu buildovat.
+Zpřístupnění pak potřebuje aplikace, ze které skript spouštíš (např. Terminal).
+Povolení pro Terminal neplatí pro `Docs Writer.app` a naopak.
 
-Pro release včetně licencí závislostí, zdroje pynput, ZIPu a SHA-256:
+### Testy
+
+Neposílají klávesy do jiných aplikací a nemění tvoje nastavení. Testy okna se
+zapínají proměnnou a okno při nich nepřebírá popředí.
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+DOCS_WRITER_GUI_TEST=1 .venv/bin/python -m unittest discover -s tests
+```
+
+### Sestavení
 
 ```bash
 .venv/bin/python -m pip install -r requirements-build.txt
 .venv/bin/python scripts/build_release.py
 ```
 
-Skript vytvoří novou složku `dist/release-3.2.1-…` a nepřepisuje staré buildy.
-Při nedostupnosti GNU/PyPI lze přidat `--license-cache` s cestou ke složce
-`ThirdPartyLicenses` z předchozího ověřeného buildu se stejnou verzí pynput.
-Balíček je arm64; Intel build není v tomto vydání ověřený. Před publikací spusť
-`"dist/release-3.2.1-…/Docs Writer.app/Contents/MacOS/Docs Writer" --smoke-test`.
-Musí vypsat `STARTUP_OK version=3.2.1` a skončit s návratovým kódem 0.
-
-Testy (neodesílají klávesy do jiných aplikací):
+Vznikne nová složka `dist/release-<verze>-…` s aplikací, `DocsWriter.zip`
+a `SHA256SUMS.txt`. Starší sestavení zůstanou. Balíček je jen pro arm64. Před
+vydáním spusť z rozbaleného ZIPu:
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
-DOCS_WRITER_GUI_TEST=1 .venv/bin/python -m unittest discover -s tests -v
+"Docs Writer.app/Contents/MacOS/Docs Writer" --smoke-test
 ```
 
----
+Musí vypsat `STARTUP_OK version=…` a skončit s kódem 0. Podpis, notarizaci
+a licence popisuje [DISTRIBUTION.md](DISTRIBUTION.md), změny
+[CHANGELOG.md](CHANGELOG.md).
 
-## Accessibility oprávnění
-
-Při prvním spuštění macOS pravděpodobně zablokuje simulaci kláves. Je potřeba přidat oprávnění:
-
-**Nastavení → Soukromí a zabezpečení → Zpřístupnění → přidej Terminal (nebo .app)**
-
-Bez toho se okno otevře, ale žádné klávesy se neodešlou – aplikace na to
-při Startu upozorní dialogem. Pro globální zkratky (⌃⇧V, ESC) může macOS
-chtít i **Sledování vstupu** (Input Monitoring).
-
-V aplikaci je aktuální stav oprávnění a tlačítko do nastavení macOS.
-Povolení pro Terminal neplatí automaticky pro `.app`. Bez Sledování vstupu
-zůstávají dostupná tlačítka v okně; globální zkratky se zapnou po udělení
-oprávnění (macOS může vyžadovat restart aplikace).
-
-Chyby spuštění najdeš v `~/Library/Logs/Docs Writer/startup.log`.
-Podpis Apple, licence kódu a placené klíče popisuje [DISTRIBUTION.md](DISTRIBUTION.md).
-
-## Nový vzhled (zatím nevydáno)
-
-- Minimalistický design postavený na původním logu: tmavě modré okno v odstínu
-  loga, jeho modrá jako jediný akcent a uprostřed list s ohnutým rohem jako
-  papír v logu. Právě dopsaný kousek textu je modrý s kurzorem — stejně jako
-  rozepsaný poslední řádek v logu. Všude systémové písmo SF.
-- Zdroj a průběh jsou jeden list. Po Startu je celý text nejdřív světle
-  šedý, napsaná část ztmavne a modrý kurzor jede za posledním napsaným
-  znakem (v pauze a přestávce bliká). Linka nahoře na listu ukazuje průběh.
-- Odpočet je kartička přímo na listu, chybějící oprávnění žlutý lístek
-  (jen dokud nejsou povolená). Na prázdném listu je hlavní akcí „Vložit
-  text“ a Start je ztlumený, dokud není co psát.
-- Ve stavovém řádku je odhad, jak dlouho bude psaní trvat, a za běhu
-  zbývající čas.
-- Skupiny v bočním panelu jdou sbalit; aplikace si pamatuje, které máš
-  otevřené. Historie dokumentu, zkratky a jazyk jsou ze začátku sbalené.
-- Když psaní zastavíš v půlce, zbytek zůstane šedý i po změně jazyka;
-  první úprava textu stav běhu vynuluje.
-- Logo a ikona aplikace zůstávají původní.
-
-## Změny ve v3.2.1
-
-- Rychlost lze nastavit od 5 do 480 WPM po jednom WPM.
-- Při 5 WPM je základní prodleva 2,4 sekundy na znak; styl psaní ji dále upravuje.
-- Nativní horní pruh s názvem je sjednocený s aplikací; tlačítka macOS zůstávají.
-  Okno lze přesouvat tažením za záhlaví aplikace nebo pracovní plochy.
-
-## Změny ve v3.2.0
-
-- Zahrnuje dosud nepublikované opravy startu na macOS 26.
-- Čitelnější tmavé téma, větší text, vložení ze schránky a vymazání textu.
-- Skutečný stav oprávnění, prázdný text nespustí psaní, Stop je aktivní jen při běhu.
-- Události z pracovních vláken jdou přes frontu; průběh se překresluje při změně.
-- Počítání znaků reaguje i na vložení a změna jazyka zachová zdroj i výstup.
-- Oprava emoji, ukončení listenerů a zotavení z chyby při odesílání kláves.
-
-> Po každém novém buildu `.app` bere macOS aplikaci jako novou – starý
-> záznam v Zpřístupnění smaž tlačítkem **−** a přidej aplikaci znovu
-> přes **+**.
-
----
-
-## Struktura souborů
+## Soubory
 
 ```
-docs_writer.py   ← celá aplikace (UI + typing engine + logika kláves)
-setup.py         ← konfigurace py2app pro build .app bundlu
-requirements.txt ← Python závislosti
-launcher.py     ← start bundlu a diagnostické logy
-scripts/build_release.py ← sestavení, licence, ZIP a kontrolní součet
-DISTRIBUTION.md ← podpis Apple, licence a postup distribuce
-tests/          ← regrese enginu, vláken a GUI
-CLAUDE.md        ← poznámky pro Claude Code
+docs_writer.py           celá aplikace: vzhled, texty, engine, okno
+launcher.py              start balíčku a záznam chyb
+licensing.py             vypnutý paywall (PAYMENTS.md)
+setup.py                 nastavení py2app
+scripts/build_release.py sestavení, licence, ZIP a kontrolní součet
+tests/                   testy enginu, textu, nastavení a okna
+assets/                  ikona a její generátor
 ```
 
-Web žije v samostatném repozitáři `Lukynss/docs-writer-web`.
+Web je v repozitáři [Lukynss/docs-writer-web](https://github.com/Lukynss/docs-writer-web).

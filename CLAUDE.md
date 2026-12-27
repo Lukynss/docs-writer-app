@@ -9,9 +9,10 @@ application (Word, Google Docs, browser…) character by character, simulating a
 human typist: variable per-key delays, longer pauses after punctuation and
 newlines, and occasional random "thinking" pauses mid-text.
 
-Typical flow: paste text → Start → 4-second countdown to switch to the target
-window → app types the text via synthetic keyboard events → ESC or Stop to
-abort, Start button doubles as Pause/Resume while typing.
+Typical flow: paste text → Start → 4-second countdown to click into the target
+document → the app types there via synthetic keyboard events, a small floating
+panel shows progress with Pause/Stop → ESC or Stop aborts, Continue resumes from
+the exact character.
 
 ## Running
 
@@ -25,9 +26,10 @@ abort, Start button doubles as Pause/Resume while typing.
   built `.app`.
 - macOS only — keyboard simulation uses Quartz (`CGEventPost`), so it cannot
   run on Windows/Linux.
-- Requires Accessibility permission: System Settings → Privacy & Security →
-  Accessibility → allow Terminal (or the built `.app`). Without it the window
-  opens but no keys are sent.
+- Requires one permission: Accessibility (System Settings → Privacy & Security →
+  Accessibility → allow Terminal, or the built `.app`). Without it the window
+  opens but no keys are sent. Input Monitoring is NOT needed; never add an API
+  that would prompt for it.
 
 ## Files
 
@@ -56,103 +58,91 @@ top of `docs_writer.py` powers the in-app update check.
 
 ## Architecture of docs_writer.py
 
-Single file, three layers, top to bottom:
+Single file, top to bottom:
 
-1. **Theme constants, settings, i18n + `_type_char()`** — palette derived
-   from the original logo (`LOGO_BLUE` #4F6FFF → `LOGO_DEEP` #2A3D99): dark
-   logo-blue `DESK`/`SPINE` chrome, logo blue as the only accent (`PRIMARY`
-   for Start / caret / just-typed text, `LOGO_BLUE` for sliders and the
-   progress line), a cool-white `PAPER` page with a folded top-right corner
-   (`_page_fold`, like the paper in the logo), dark `INK` for typed text,
-   grey `PENCIL` for pending text and the last `FRESH_CHARS` typed characters
-   tagged `fresh` (blue, like the half-written last line in the logo).
-   System font (SF) everywhere; persisted user settings (`_load_settings`/`_save_settings` →
-   `~/Library/Application Support/Docs Writer/settings.json`: `language`,
-   `hotkey_toggle`, `hotkey_stop`); localization (`LANGUAGES` cs/en/de,
-   `STRINGS` dict, `tr(key)` — ALL UI strings go through `tr()`; switching
-   language calls `_rebuild_ui()` which destroys and rebuilds every widget);
-   hotkey helpers (`_valid_hotkey`, `_hotkey_label` → ⌃⇧V symbols); and the
-   low-level key sender. `_type_char` posts Quartz keyboard events; `\n` and
-   `\t` use hardware keycodes (36, 48), everything else goes through
-   `CGEventKeyboardSetUnicodeString` so any Unicode (incl. Czech diacritics)
-   works. The file also carries two macOS-26 workarounds: pynput's keyboard
-   layout is read once on the main thread (`_prime_keycode_context`, TIS*
-   APIs crash off-main-thread) and the Dock icon is set only after the Tk
-   window exists (an early `NSApplication` breaks Tk).
-2. **`TypingEngine`** — runs on a background thread (`start(text)` spawns it).
-   Owns `_stop_flag` / `_pause_flag` (`threading.Event`) and exposes shared
-   state the UI reads by polling: `pos`, `total`, `countdown`, `status`
-   (`idle|countdown|typing|break|paused|completed|stopped`). All typing-style
-   parameters are plain attributes set live by the sidebar sliders: `wpm`,
-   `jitter` (per-key variance), `sentence_pause` (base pause after
-   punctuation/newlines), `thinking_chance` (pause before a word),
-   `typo_chance` (adjacent-QWERTY typo + backspace fix), and
-   `rev_breaks`/`rev_interval` — periodic 2.5–7 s "revision breaks" at word
-   boundaries so Google Docs version history segments like human writing.
-3. **`DocsWriterApp`** — CustomTkinter window: sidebar with collapsible
-   settings groups (`_section`, open/closed state persisted; Speed and Typing
-   style open by default, Document history / Keyboard shortcuts / Language
-   collapsed) holding 5 style sliders + revision-breaks switch, hotkey
-   buttons (click records a new combo via a one-off pynput listener) and a
-   segmented language picker cs/en/de; a "How it works" button (opens a
-   `CTkToplevel` with localized usage docs incl. required macOS permissions)
-   and a check-for-updates button (queries the GitHub releases API
-   off-thread, compares tags against `APP_VERSION`, turns into a download
-   button when newer). The main area is a sheet of paper with ONE textbox
-   (`self._src`): while typing, the text gets the `pending` tag (pencil grey)
-   and `_poll` strips it up to `engine.pos` (Tk `+Nc` counts Unicode code
-   points, but `Text.count` counts non-BMP chars twice — use `len()` of
-   `get()` for offsets); a 2 px blue caret frame (`_place_caret`,
-   `bordermode="outside"` because Text counts padx into its border) follows
-   the last typed glyph and blinks only while paused or on a break. The last run's result (`_last_result`, pending
-   offset, progress) survives a language rebuild and is cleared by the first
-   edit (`_reset_run_view`). Countdown is a card placed on the paper; the
-   yellow permissions note shows only while permissions are missing; on an
-   empty sheet "Paste text" is the filled primary action.
-   Global hotkeys via `pynput.keyboard.GlobalHotKeys` (restarted by
-   `_start_hotkeys()` whenever a binding changes): defaults ESC = stop,
-   ⌃⇧V = start/pause — both work when another app is focused. `_on_start`
-   checks `AXIsProcessTrusted` and shows a warning instead of silently
-   typing nothing when the Accessibility permission is missing.
+1. **Theme, settings, i18n.** Palette derived from the original logo
+   (`LOGO_BLUE` #4F6FFF → `LOGO_DEEP` #2A3D99): dark logo-blue `DESK`/`SPINE`,
+   logo blue as the only accent, a cool-white `PAPER` sheet with a folded
+   corner, `INK` for typed text, `PENCIL` for pending text, last `FRESH_CHARS`
+   characters blue. Settings live in `~/Library/Application Support/Docs
+   Writer/settings.json`, are range-checked on load (`_number`, `STYLE_LIMITS`)
+   and written atomically. Localization: `STRINGS` cs/en/de, ALL UI strings go
+   through `tr()`; switching language calls `_rebuild_ui()`.
+2. **Shortcuts.** `GlobalHotkeys` uses Carbon `RegisterEventHotKey` through
+   ctypes: no permission, no listener thread. ESC is registered only while a run
+   is active, so it works normally elsewhere. A combination held by another app
+   fails to register and the UI says so.
+3. **macOS helpers.** `_on_main` (run AppKit work on the main queue),
+   `_accessibility_ok`, `_reset_own_permission` (clears the stale TCC entry of an
+   older build, bundled app only), `_front_app`, `_activate_app` (falls back to
+   `AXFrontmost`, macOS refuses plain activation from the background),
+   `_keep_awake` (no App Nap or display sleep while typing).
+   `SwitchWatch` is a listen-only event tap for mouse buttons (and ⌘ when Input
+   Monitoring happens to be granted). macOS reports a new front app tens of ms
+   after a click, so the engine holds the next key until it is clear who gets it.
+4. **Key sender.** `type_char` posts Quartz events with fixed (zero) modifier
+   flags; `\n`/`\t` use hardware keycodes, everything else
+   `CGEventKeyboardSetUnicodeString`. Text is normalized by `prepare_text` and
+   split by `split_graphemes`, so emoji clusters go out as one key.
+5. **`TypingEngine`.** Runs on a background thread; the UI polls `pos`, `total`,
+   `countdown`, `status` (`idle|countdown|waiting|typing|break|paused|completed|
+   stopped|error`), `target_name`. `_gate()` lets a key through only when the
+   target app is in front; `_sleep()` is deadline-based, so set WPM = real WPM,
+   and notices pause, stop and a lost target at once. `start(text, pos)` resumes.
+   A typo is always fixed before stopping (`_stray`). `estimate()` uses the same
+   model as `_delay()`; change both together.
+6. **`RunPanel`.** Native non-activating `NSPanel` above the document: clicks on
+   its Pause/Stop do not steal focus from the target app.
+7. **`DocsWriterApp`.** CustomTkinter window: sidebar with collapsible style
+   sections, the sheet with ONE textbox, onboarding guide on the empty sheet,
+   native menu bar, Settings (⌘,) and How it works windows. `_advance_ink` moves
+   a Tk mark instead of retagging the whole text (Tk `+Nc` counts code points).
+   `_poll` runs every `POLL_MS`, slower (`HIDDEN_POLL_MS`) while the window is
+   covered.
 
 **Threading rule:** the engine thread never touches widgets and calls no UI
-callbacks. The UI polls engine state every `POLL_MS` (50 ms) in
-`DocsWriterApp._poll()` — the only place widgets are updated during a session.
-Hotkey callbacks arrive on the listener thread and must enqueue callbacks
-in `self._ui_queue`; only the main thread calls Tk, including `after`.
-The main thread drains the queue every 100 ms. Permissions are checked every
-2 seconds without prompting; global listeners start only when permitted.
-Progress widgets redraw only when position, total or WPM change.
+callbacks. Other threads put callables into `self._ui_queue`; only the main
+thread calls Tk, including `after`. AppKit window styling goes through
+`NSOperationQueue.mainQueue()` and only after Tk exists (an early
+`NSApplication` breaks Tk). PyObjC resolves names lazily and not thread-safely:
+Quartz names used by background threads are preloaded at import.
 
-## Release 3.2.1
+**Pitfalls learned the hard way:** `NSWorkspace.frontmostApplication` only
+updates while the main run loop runs. `CGEventSourceSecondsSinceLastEventType`
+is refreshed up to 0.5 s late, do not use it for timing. A Tk canvas/label
+redraw per typed key is the main CPU cost, so redraw only on change.
 
-The WPM slider supports 5–480 in 1 WPM steps (475 intervals), rounded to
-whole WPM. Default speed remains 180 WPM.
-The main NSWindow uses full-size content with a transparent title bar and
-hidden native title, preserving traffic-light controls. Apply AppKit window
-styling only after Tk exists, via `NSOperationQueue.mainQueue()` so a nested
-Tk resize callback retains its Tcl/Python thread state. Header drag handlers
-move the window through Tk geometry;
-the sidebar header reserves 40 px above its contents for native controls.
+## Release
 
-`launcher.py` is the py2app entry point and logs startup exceptions to
-`~/Library/Logs/Docs Writer/startup.log`. `APP_VERSION` in `docs_writer.py`
-is the single version source read by `setup.py` without importing the GUI.
-`scripts/build_release.py` builds arm64 into a fresh `dist/release-*` directory,
-collects dependency license texts and matching pynput source, signs ad-hoc,
-and produces `DocsWriter.zip` and `SHA256SUMS.txt`. It does not notarize.
-See `DISTRIBUTION.md` for Developer ID and licensing requirements.
-Pinned build dependencies are in `requirements-build.txt`.
+`APP_VERSION` in `docs_writer.py` is the single version source, read by
+`setup.py` without importing the GUI. `launcher.py` is the py2app entry point and
+logs to `~/Library/Logs/Docs Writer/startup.log`. `scripts/build_release.py`
+builds arm64 into a fresh `dist/release-*` directory, copies licenses of the
+libraries that are really bundled, strips local paths, signs ad-hoc and produces
+`DocsWriter.zip` and `SHA256SUMS.txt`. It does not notarize, see
+`DISTRIBUTION.md`. Pinned build dependencies are in `requirements-build.txt`.
+The website describes the current release: publish the release first, then the
+web (`CONFIG.version` in `index.html`).
 
-Run `python -m unittest discover -s tests -v`; opt into real window tests with
-`DOCS_WRITER_GUI_TEST=1`. Run the packaged executable with `--smoke-test`:
-it must open the window, print `STARTUP_OK version=3.2.1`, close and exit 0.
+## Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+DOCS_WRITER_GUI_TEST=1 .venv/bin/python -m unittest discover -s tests
+```
+
+`tests/support.py` has a virtual clock and a simulated desktop, so engine tests
+run hours of typing in milliseconds; `tests/test_app.py` covers engine, text,
+settings and shortcuts; `tests/test_window.py` opens real windows (opt-in) and
+must never activate the app. Run the packaged executable with `--smoke-test`: it
+opens the window, prints `STARTUP_OK version=…`, closes and exits 0.
 Never send keyboard events into the user's applications during automated tests.
 
 ## Dependencies
 
-`customtkinter`, `pynput`, `pyobjc-framework-Quartz`, `py2app` (build only) —
-all listed in `requirements.txt`.
+`customtkinter`, `packaging`, PyObjC (`ApplicationServices`, `Cocoa`, `Quartz`)
+and `py2app` (build only), all listed in `requirements.txt`. No pynput: it needed
+Input Monitoring and brought LGPL obligations.
 
 ## Keeping docs in sync
 

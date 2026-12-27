@@ -38,7 +38,7 @@ docs_writer.py   ← jediná brána v _on_start() + aktivační okno (UI vrstva)
 - **Vláknové pravidlo** (stejné jako zbytek aplikace): `get_state()` a
   `allow_typing()` nikdy nejdou na síť — bezpečné pro UI vlákno. Síťové
   ověření (`verify_key`, `activate`) běží vždy v pracovním vlákně a výsledek
-  se do UI vrací přes `self.after(0, ...)`.
+  se do UI vrací přes frontu `self._ui_queue`, kterou vybírá hlavní vlákno.
 - **Offline tolerance**: klíč se přeověřuje online 1× za 14 dní
   (`refresh_in_background()` při startu aplikace); bez internetu platí
   30denní grace. Refundovaný/stornovaný klíč se při přeověření odebere.

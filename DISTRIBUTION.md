@@ -1,25 +1,30 @@
 # Distribuce, podpis a licence
 
-## Proč povolení v Terminálu nestačí
+## Oprávnění a první spuštění
 
-Jde o oddělené věci: Gatekeeper kontroluje původ stažené aplikace;
-Zpřístupnění umožňuje odesílání kláves; Sledování vstupu umožňuje globální
-zkratky. Povolení pro Terminal se automaticky nepřenáší na Docs Writer.app.
-Samotné odstranění karantény neopraví chybu Pythonu nebo nativního startu.
+Jde o oddělené věci. Gatekeeper kontroluje původ stažené aplikace, Zpřístupnění
+dovoluje posílat klávesy do jiných aplikací. Povolení pro Terminal se na
+`Docs Writer.app` nepřenáší a odstranění karantény ho neuděluje.
 
-Veřejný v3.1.0 neobsahoval lokální commity 82a1ff5, 890f6de a 81fdf72.
-Nové vydání zahrnuje inicializaci Tk před AppKit i načtení rozložení klávesnice
-na hlavním vlákně. Kontrola oprávnění nebrání otevření editoru; bez oprávnění
-je blokováno pouze psaní / spuštění listeneru globálních zkratek.
+Jiné oprávnění aplikace nepotřebuje. Globální zkratky registruje přes Carbon
+`RegisterEventHotKey`, který Sledování vstupu nevyžaduje.
 
-Pokud Finder hlásí „Launch error“, spusť konkrétní binárku pro výpis chyby:
+**Aktualizace a ztracené povolení.** macOS váže Zpřístupnění na podpis aplikace.
+Ad-hoc podpis se s každým sestavením mění, takže po aktualizaci povolení přestane
+platit, i když v seznamu zůstane zapnuté. Aplikace si pamatuje, pod kterou verzí
+povolení měla, a po kliknutí na **Povolit** svůj starý záznam nejdřív vymaže
+(`tccutil reset Accessibility net.svasek.docswriter`). Trvale to vyřeší jen stálá
+identita: Developer ID (níže), případně vlastní self-signed certifikát, který ale
+neodstraní varování Gatekeeperu.
+
+Když se aplikace neotevře, spusť ji z Terminálu, vypíše chybu:
 
 ```bash
 "/Applications/Docs Writer.app/Contents/MacOS/Docs Writer"
 ```
 
-Od v3.2.0 je Python log v `~/Library/Logs/Docs Writer/startup.log`
-a nativní diagnostika v `native-crash.log` vedle něj. Log neukládá vložený text.
+Záznam chyb je v `~/Library/Logs/Docs Writer/startup.log`, pády nativního kódu
+v `native-crash.log` vedle něj. Vložený text se nikam nezapisuje.
 
 ## Důvěryhodné vydání pro macOS
 
@@ -128,7 +133,7 @@ shasum -a 256 DocsWriter-notarized.zip
 
 Distribuuj až tento nový archiv a jeho nový SHA-256. Po připojení ticketu
 už obsah `.app` neměň. Notarizace je kontrola softwaru Applem, není to
-App Store review a nenahrazuje oprávnění Zpřístupnění / Sledování vstupu.
+App Store review a nenahrazuje oprávnění Zpřístupnění.
 Tyto kroky nejsou součástí současného ad-hoc buildu a zatím nebyly provedeny.
 
 ## Licence kódu a závislostí
@@ -145,32 +150,21 @@ není open-source licence. Vyber model podle zamýšlené distribuce:
 Tato oprava sama neuděluje novou licenci k tvému vlastnímu kódu.
 MIT/EULA, podpis Apple a placený aktivační klíč jsou tři odlišné věci.
 
-`pynput 1.8.1` používá **LGPL-3.0-or-later**. Pro distribuci nestačí jen
-uvést jméno knihovny: zachovej její licenci, zpřístupni odpovídající zdroj
-a umožni úpravu / nahrazení knihovny podle LGPL §4. Nezakazuj reverzní
-inženýrství potřebné k ladění takových úprav. Ostatní knihovny také mají
-vlastní podmínky; rozhodující jsou jejich licenční soubory.
+Od verze 3.3.0 aplikace nepoužívá pynput, takže odpadly povinnosti jeho licence
+LGPL (přibalovat zdroj a umožnit výměnu knihovny). Zbývající knihovny mají
+permisivní licence: CustomTkinter, darkdetect, packaging a PyObjC. Balíček dál
+obsahuje Python a Tcl/Tk s vlastními podmínkami.
 
-Skript přibaluje dostupné licenční texty nainstalovaných závislostí, Pythonu
-a Tk do `Docs Writer.app/Contents/Resources/ThirdPartyLicenses`, včetně
-zdrojového archivu přesné verze pynput. Náš runtime workaround žije v
-`docs_writer.py`; soubory pynput neupravujeme. Rebuild s upraveným pynput:
-rozbal přibalený zdroj, nainstaluj jej do build venv a znovu spusť py2app.
-Zdroj aplikace i konfigurace buildu jsou v GitHub tagu odpovídajícího releasu.
-Pynput lze také nahradit přímo v
-`Contents/Resources/lib/python3.12/pynput` kompatibilní upravenou verzí.
-Po změně obsahu bundlu obnov jeho lokální ad-hoc podpis příkazem
-`codesign --force --sign - "Docs Writer.app"`. Úpravy LGPL komponent
-a reverzní inženýrství potřebné k jejich ladění nejsou tímto vydáním zakázány.
+`scripts/build_release.py` uloží do
+`Docs Writer.app/Contents/Resources/ThirdPartyLicenses` texty právě těch
+knihoven, které v balíčku opravdu jsou. Sestavení skončí chybou, když některá
+knihovna licenci neuvádí. PyObjC v některých balíčcích text licence nepřikládá,
+tam se ukládá soubor `METADATA` s jejím názvem.
 
-Před placeným vydáním ověř úplnost oznámení také pro nativní knihovny
-vložené Pythonem/Pillow a zvol EULA slučitelnou s LGPL. Tento dokument
-je technický přehled, nikoliv právní posudek.
+Před placeným vydáním si nech ověřit úplnost oznámení i pro nativní knihovny
+vložené Pythonem. Tento dokument je technický přehled, ne právní posudek.
 
-Primární zdroje:
-[LGPL §4](https://www.gnu.org/licenses/lgpl-3.0.html),
-[GNU FAQ k distribuci LGPL knihoven](https://www.gnu.org/licenses/gpl-faq.html#LGPLStaticVsDynamic),
-[licence pynput](https://github.com/moses-palmer/pynput/blob/v1.8.1/COPYING.LGPL),
+Primární zdroj:
 [licence na GitHubu](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
 
 ## Placené klíče

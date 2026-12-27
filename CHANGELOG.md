@@ -1,3 +1,41 @@
+# Docs Writer 3.3.0 (zatím nevydáno)
+
+## Spolehlivější psaní
+
+- Klávesy dostává jen aplikace, ve které psaní začalo. Když přepneš jinam, psaní
+  počká a po návratu naváže. Dřív se text psal do čehokoli, co bylo vpředu.
+- Zastavené psaní jde dokončit od přesného znaku tlačítkem **Pokračovat**.
+- Nastavená rychlost odpovídá skutečnosti. Při 180 WPM se dřív psalo jen
+  148 WPM, při 480 WPM 332. Odhad doby započítává i pauzy.
+- Pauza a Stop reagují hned, i uprostřed dlouhé přestávky. Rozepsaný překlep se
+  před zastavením smaže.
+- Dlouhé texty nezasekávají okno: 200 000 znaků jde vložit i napsat.
+- Během psaní se Mac neuspí a tempo se nezpomalí, ani když je okno schované.
+- Text se před psaním očistí od neviditelných řídicích znaků.
+
+## Méně oprávnění
+
+- Stačí **Zpřístupnění**. Sledování vstupu už aplikace nepotřebuje, zkratky
+  registruje přímo v macOS.
+- ESC patří aplikaci jen během psaní, jinak funguje všude normálně.
+- Po aktualizaci aplikace pozná, že macOS povolení zrušil, a provede tě obnovením.
+
+## Ovládání
+
+- Vzhled postavený na logu: tmavě modré okno, bílý list s ohnutým rohem, čerstvě
+  napsaný text modře. Zdroj a průběh jsou jeden list.
+- Malý panel nad dokumentem s odpočtem, průběhem, Pauzou a Stopem.
+- Úvodní průvodce na prázdném listu, samostatné okno Nastavení (⌘,) a nabídky
+  macOS se zkratkami ⌘N, ⌘W a ⌘Z, i pro vrácení vymazaného textu.
+- Nové řádky jako ⇧↩ pro chaty, kde Enter odesílá zprávu.
+- Jednou denně tichá kontrola nové verze, jde vypnout.
+
+## Balíček
+
+- Menší o 38 % (47 MB místo 76 MB), bez knihoven, které aplikace nepoužívá.
+- Balíček už neobsahuje cesty z počítače, na kterém vznikl.
+- Odstraněna závislost na pynput a s ní i povinnosti licence LGPL.
+
 # Docs Writer 3.2.1
 
 - Rychlost psaní nyní podporuje **5–480 WPM** po jednom WPM.

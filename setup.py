@@ -24,7 +24,7 @@ OPTIONS = {
         "CFBundleLocalizations": ["en", "cs", "de"],   # jazyk systémových dialogů
         "LSApplicationCategoryType": "public.app-category.productivity",
         # Knihovny v bundlu jsou přeložené pro 11.0; starší macOS to ohlásí sám
-        "LSMinimumSystemVersion": "11.0",
+        "LSMinimumSystemVersion": "12.0",
         "NSHumanReadableCopyright": "© 2026 Lukáš Svašek",
         "NSAppleScriptEnabled": False,
     },
