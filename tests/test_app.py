@@ -18,6 +18,8 @@ from unittest.mock import Mock, patch
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)),
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 
+import Quartz
+
 import docs_writer as app
 import licensing
 from support import DOC, OTHER, OWN, PLAIN, simulation
@@ -142,36 +144,62 @@ class FocusTests(unittest.TestCase):
             self.assertEqual(seen, ["waiting"])
             self.assertEqual(desk.text(), "Konec. Dál.")
 
-    def test_no_key_is_lost_while_a_click_switches_apps(self):
-        lost = 0
+    def _switch_and_return(self, cmd):
+        """Přepnutí v libovolném okamžiku a po libovolně dlouhém stisku."""
+        landed = 0
+        text = self.TEXT[:60]
         for seed in range(400):
+            hold = (0.02, 0.09, 0.24, 0.4, 1.5)[seed % 5]
             with simulation(seed=seed, wpm=480, rev_breaks=False, typo_chance=0.3) as (engine, desk, clock):
-                clock.at(1.0 + seed * 0.0013, lambda: desk.click_to(OTHER))
-                clock.at(4.0, lambda: desk.click_to(DOC))
-                engine._run(self.TEXT[:60])
-                self.assertEqual(desk.text(), self.TEXT[:60], f"seed {seed}")
-                self.assertEqual(desk.text("Mail"), "")
-                lost += len(desk.lost)
-        self.assertGreater(lost, 10)       # test opravdu trefil mezeru
+                clock.at(0.5 + seed * 0.0013, lambda: desk.switch_to(OTHER, hold, cmd=cmd))
+                clock.at(5.0, lambda: desk.switch_to(DOC, hold, cmd=cmd))
+                engine._run(text)
+                self.assertEqual(desk.text(), text, f"seed {seed}")
+                self.assertEqual(desk.text("Mail"), "", f"seed {seed}")
+                landed += desk.while_pressed
+        self.assertGreater(landed, 10)     # údery těsně po stisku test opravdu trefil
 
-    def test_last_key_lost_in_a_switch_is_typed_again(self):
-        hits = 0
-        for step in range(120):
+    def test_no_key_is_lost_or_doubled_while_a_click_switches_apps(self):
+        self._switch_and_return(cmd=False)
+
+    def test_no_key_is_lost_or_doubled_while_cmd_tab_switches_apps(self):
+        self._switch_and_return(cmd=True)
+
+    def test_last_key_near_a_switch_is_typed_once(self):
+        for step in range(150):
             with simulation(seed=5, wpm=480, jitter=0, **PLAIN) as (engine, desk, clock):
-                clock.at(0.15 + step * 0.001, lambda: desk.click_to(OTHER))
-                clock.at(3.0, lambda: desk.click_to(DOC))
+                clock.at(0.12 + step * 0.001, lambda: desk.switch_to(OTHER))
+                clock.at(3.0, lambda: desk.switch_to(DOC))
                 engine._run("abcdefghij")
-                self.assertEqual(desk.text(), "abcdefghij", step)
-                hits += bool(desk.lost) and clock.elapsed > 3
-        self.assertGreater(hits, 0)
+                self.assertEqual((desk.text(), desk.text("Mail")), ("abcdefghij", ""), step)
 
     def test_click_inside_the_document_only_delays(self):
         with simulation(**PLAIN) as (engine, desk, clock):
             seen = []
-            clock.at(1.0, lambda: desk.click_to(DOC))
+            clock.at(1.0, lambda: desk.switch_to(DOC, hold=0.6))
             clock.at(1.1, lambda: seen.append(engine.status))
             engine._run(self.TEXT)
             self.assertEqual((desk.text(), seen), (self.TEXT, ["typing"]))
+            self.assertFalse([t for t, _, _ in desk.log if 1.02 < t < 1.6 + app.SWITCH_HOLD])
+
+    def test_missed_release_does_not_block_typing_forever(self):
+        for kind, flags in ((Quartz.kCGEventLeftMouseDown, 0),
+                            (Quartz.kCGEventFlagsChanged, Quartz.kCGEventFlagMaskCommand)):
+            with simulation(**PLAIN) as (engine, desk, clock):
+                clock.at(1.0, lambda: desk.watch.notice(kind, flags))
+                engine._run(self.TEXT)
+                self.assertEqual(desk.text(), self.TEXT)
+                gap = max(b[0] - a[0] for a, b in zip(desk.log, desk.log[1:]))
+                self.assertAlmostEqual(gap, app.HELD_LIMIT, delta=0.5)
+
+    def test_watch_restarted_by_macos_forgets_held_keys(self):
+        with simulation() as (_, desk, clock), patch.object(app.Quartz, "CGEventTapEnable") as enable:
+            desk.watch.notice(Quartz.kCGEventLeftMouseDown)
+            clock.advance(1)
+            self.assertTrue(desk.watch.active())
+            desk.watch._seen(None, Quartz.kCGEventTapDisabledByTimeout, None, None)
+            self.assertFalse(desk.watch.active())
+            enable.assert_called_once()
 
     def test_never_types_into_own_window(self):
         with simulation(**PLAIN) as (engine, desk, clock):
@@ -223,6 +251,45 @@ class FocusTests(unittest.TestCase):
             engine._run("ab")
             self.assertGreater(desk.log[0][0], 20)
             self.assertEqual(desk.text(), "ab")
+
+
+class FrontAppTests(unittest.TestCase):
+    """Kdo dostane klávesy: přední aplikace, nebo panel typu Spotlight."""
+
+    def _front(self, front_pid, holder, running="Spotlight"):
+        import AppKit
+        front = Mock(processIdentifier=lambda: front_pid, localizedName=lambda: "TextEdit")
+        panel = running and Mock(localizedName=lambda: running)
+        with patch.object(AppKit, "NSWorkspace") as space, \
+                patch.object(AppKit, "NSRunningApplication") as apps, \
+                patch.object(app, "_keyboard_pid", return_value=holder) as asked:
+            space.sharedWorkspace().frontmostApplication.return_value = front
+            apps.runningApplicationWithProcessIdentifier_.return_value = panel
+            return app._front_app(), asked.called
+
+    def test_document_in_front(self):
+        self.assertEqual(self._front(10, 10)[0], (10, "TextEdit"))
+
+    def test_panel_that_takes_the_keyboard_wins(self):
+        self.assertEqual(self._front(10, 30)[0], (30, "Spotlight"))
+        self.assertEqual(self._front(10, 30, running=None)[0][0], 30)
+
+    def test_unknown_keyboard_owner_falls_back_to_the_front_app(self):
+        self.assertEqual(self._front(10, None)[0], (10, "TextEdit"))
+
+    def test_own_window_is_never_queried(self):
+        # Dotaz na vlastní okno by čekal na hlavní vlákno, které může čekat na engine
+        self.assertEqual(self._front(os.getpid(), 10), ((os.getpid(), "TextEdit"), False))
+
+    def test_accessibility_errors_mean_unknown(self):
+        ax = Mock()
+        with patch.object(app, "ApplicationServices", ax), patch.object(app, "_ax_system", None):
+            ax.AXUIElementCopyAttributeValue.return_value = (-25204, None)
+            self.assertIsNone(app._keyboard_pid())
+            ax.AXUIElementCopyAttributeValue.return_value = (0, object())
+            ax.AXUIElementGetPid.return_value = (0, 42)
+            self.assertEqual(app._keyboard_pid(), 42)
+            ax.AXUIElementSetMessagingTimeout.assert_called_once()   # jen poprvé
 
 
 class TempoTests(unittest.TestCase):

@@ -77,9 +77,15 @@ Single file, top to bottom:
    older build, bundled app only), `_front_app`, `_activate_app` (falls back to
    `AXFrontmost`, macOS refuses plain activation from the background),
    `_keep_awake` (no App Nap or display sleep while typing).
+   `_front_app` returns whoever really holds the keyboard: Spotlight-like panels
+   take it while macOS still reports the document in front, so it also asks
+   Accessibility (`_keyboard_pid`, 0.1 s timeout, never for our own process).
    `SwitchWatch` is a listen-only event tap for mouse buttons (and ⌘ when Input
-   Monitoring happens to be granted). macOS reports a new front app tens of ms
-   after a click, so the engine holds the next key until it is clear who gets it.
+   Monitoring happens to be granted). Measured on macOS 27: keys move to the new
+   app the moment the button or ⌘ is *released*, the front app is reported 3 to
+   100 ms later. So nothing is typed while it is held and for `SWITCH_HOLD`
+   after. Keys sent just after the press still reach the document; do not
+   retype them. `tests/support.py` simulates exactly this.
 4. **Key sender.** `type_char` posts Quartz events with fixed (zero) modifier
    flags; `\n`/`\t` use hardware keycodes, everything else
    `CGEventKeyboardSetUnicodeString`. Text is normalized by `prepare_text` and

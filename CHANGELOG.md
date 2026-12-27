@@ -4,6 +4,7 @@
 
 - Klávesy dostává jen aplikace, ve které psaní začalo. Když přepneš jinam, psaní
   počká a po návratu naváže. Dřív se text psal do čehokoli, co bylo vpředu.
+  Platí to i pro Spotlight a podobné panely, které si berou klávesnici.
 - Zastavené psaní jde dokončit od přesného znaku tlačítkem **Pokračovat**.
 - Nastavená rychlost odpovídá skutečnosti. Při 180 WPM se dřív psalo jen
   148 WPM, při 480 WPM 332. Odhad doby započítává i pauzy.

@@ -8,6 +8,8 @@ from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import Quartz
+
 import docs_writer as app
 
 OWN = 999_001          # pid „okna Docs Writeru“ v simulaci
@@ -64,23 +66,21 @@ class Flag:
         return self._set
 
 
-class FakeWatch:
-    """Sledování kliknutí: engine se o něm dozví o pár milisekund později."""
+class FakeWatch(app.SwitchWatch):
+    """Skutečná logika, jen události nechodí z macOS, ale od simulované plochy
+    a s naměřeným zpožděním (medián 2 ms, nejvýš 5 ms)."""
 
-    DELAY = 0.004
+    DELAY = 0.005
 
     def __init__(self, clock):
-        self.clock, self.pressed_at, self._clicked = clock, -99.0, -99.0
+        super().__init__()
+        self._last, self.clock = -99.0, clock
 
-    def click(self):
-        when = self.clock.now
-        self._clicked = when
-        def noticed():
-            self.pressed_at = when
-        self.clock.at(self.clock.elapsed + self.DELAY, noticed)
-
-    def active(self):
-        return self.DELAY <= self.clock.now - self._clicked < app.SWITCH_HOLD
+    def notice(self, kind, flags=0):
+        event = Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (0, 0), 0)
+        Quartz.CGEventSetFlags(event, flags)
+        self.clock.at(self.clock.elapsed + self.DELAY,
+                      lambda: self._seen(None, kind, event, None))
 
     def __enter__(self):
         return self
@@ -99,25 +99,37 @@ class Desk:
         self.typed = {}            # název aplikace → znaky
         self.log = []              # (čas, aplikace, klávesa)
         self.alive = {DOC[0], OTHER[0], OWN}
-        self.lost = []             # klávesy, které spadly do mezery při přepínání
-        self.gap = (-1.0, -1.0)
+        self.pressed_at = None     # drží se tlačítko myši nebo ⌘
+        self.while_pressed = 0     # údery, které stihly přijít až po stisku
 
-    def click_to(self, app_, lag=0.08):
-        """Kliknutí do jiné aplikace: klávesy tam míří hned, ale macOS novou
-        aplikaci ohlásí až po chvíli."""
-        now = self.clock.elapsed
-        self.watch.click()
-        if app_ != self.front:
-            self.gap = (now, now + lag)
-            self.clock.at(now + lag, lambda: setattr(self, "front", app_))
+    @property
+    def front(self):
+        """Aplikace, kterou jako přední hlásí macOS."""
+        return self._front
+
+    @front.setter
+    def front(self, app_):
+        self._front = self.focus = app_     # `focus` = kdo klávesy opravdu dostává
+
+    def switch_to(self, app_, hold=0.09, lag=0.03, cmd=False):
+        """Kliknutí nebo ⌘⇥ tak, jak se naměřilo na macOS 27: klávesy chodí do
+        původní aplikace až do puštění, pak hned do nové; ohlášená je až po `lag`."""
+        down, up = ((Quartz.kCGEventFlagsChanged,) * 2 if cmd else
+                    (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp))
+        self.pressed_at = now = self.clock.elapsed
+        self.watch.notice(down, Quartz.kCGEventFlagMaskCommand if cmd else 0)
+
+        def release():
+            self.pressed_at, self.focus = None, app_
+            self.watch.notice(up)
+        self.clock.at(now + hold, release)
+        self.clock.at(now + hold + lag, lambda: setattr(self, "front", app_))
 
     def _press(self, key):
-        self.clock.advance(app.KEY_HOLD)
-        if self.gap[0] <= self.clock.elapsed - app.KEY_HOLD < self.gap[1]:
-            self.lost.append(key)
-            return
-        name = self.front[1]
+        name = self.focus[1]
+        self.while_pressed += self.pressed_at is not None
         self.log.append((self.clock.elapsed, name, key))
+        self.clock.advance(app.KEY_HOLD)
         buffer = self.typed.setdefault(name, [])
         if key == "⌫":
             if buffer:
