@@ -1829,6 +1829,7 @@ class _StepNumber(tk.Canvas):
 
 POLL_MS = 50   # ~20 fps — plynulé UI bez zahlcení Tk fronty
 ANIM_MS = 30   # animace běží jen, když se něco opravdu hýbe
+HIDDEN_POLL_MS = 250   # okno zakryté dokumentem se nemusí kreslit tak často
 
 
 class DocsWriterApp(ctk.CTk):
@@ -3182,7 +3183,7 @@ class DocsWriterApp(ctk.CTk):
             self._show_status()
             self._sync_controls()
             self._place_caret()
-            self.after(POLL_MS, self._poll)
+            self.after(POLL_MS if self._on_view() else HIDDEN_POLL_MS, self._poll)
         else:
             # Vlákno skončilo před čtením stavu, takže tenhle je konečný
             self._finish(self.engine.status)
@@ -3202,6 +3203,18 @@ class DocsWriterApp(ctk.CTk):
         tb.tag_add("fresh", f"typed-{FRESH_CHARS}c", "typed")
         tb.see("typed")
         self._target_progress = pos / self.engine.total if self.engine.total else 0.0
+        # Posun o pár pixelů rovnou — animace by kvůli němu překreslovala celé okno
+        if abs(self._target_progress - self._visual_progress) < 0.02:
+            self._visual_progress = self._target_progress
+            self._set_progress_line(self._visual_progress)
+
+    def _on_view(self) -> bool:
+        """Je z okna vidět aspoň kousek? (Při psaní ho často celé kryje dokument.)"""
+        try:
+            from AppKit import NSWindowOcclusionStateVisible
+            return bool(self._native_window.occlusionState() & NSWindowOcclusionStateVisible)
+        except Exception:
+            return True
 
     def _show_status(self):
         """Stav běhu do hlavičky, na list, do stavového řádku a do panelu."""
@@ -3685,11 +3698,10 @@ def main(smoke_test=False):
     # by Tk podstrčilo obyčejnou NSApplication místo TKApplication a Tk
     # by spadl (chybějící selektor macOSVersion).
     _set_dock_icon()
-    try:
-        from AppKit import NSApplication
-        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-    except Exception:
-        pass
+    if not smoke_test:                  # kontrola startu nikomu nebere fokus
+        with contextlib.suppress(Exception):
+            from AppKit import NSApplication
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
     smoke_result = []
     if smoke_test:
         def finish_smoke_test():

@@ -20,16 +20,20 @@ OPTIONS = {
         "CFBundleIdentifier": "net.svasek.docswriter",
         "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION,
-        "LSUIElement": False,
-        "NSInputMonitoringUsageDescription": (
-            "Docs Writer needs input monitoring access to detect global shortcut keys."
-        ),
-        "NSAppleEventsUsageDescription": (
-            "Docs Writer needs accessibility access to simulate keyboard input."
-        ),
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": ["en", "cs", "de"],   # jazyk systémových dialogů
+        "LSApplicationCategoryType": "public.app-category.productivity",
+        # Knihovny v bundlu jsou přeložené pro 11.0; starší macOS to ohlásí sám
+        "LSMinimumSystemVersion": "11.0",
+        "NSHumanReadableCopyright": "© 2026 Lukáš Svašek",
+        "NSAppleScriptEnabled": False,
     },
-    "packages": ["pynput", "customtkinter", "darkdetect", "PIL"],
+    "packages": ["customtkinter", "darkdetect"],
     "includes": ["docs_writer", "licensing", "AppKit", "ApplicationServices", "Quartz", "packaging"],
+    # Co aplikace za běhu nepoužije: nástroje buildu a obrázky pro CTkImage
+    "excludes": ["PIL", "pynput", "six", "setuptools", "pkg_resources", "_distutils_hack",
+                 "pip", "wheel", "py2app", "numpy", "unittest", "pydoc", "pydoc_data",
+                 "sqlite3", "lib2to3", "turtle", "turtledemo", "idlelib"],
 }
 
 setup(
