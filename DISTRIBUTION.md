@@ -11,8 +11,8 @@ Jiné oprávnění aplikace nepotřebuje. Globální zkratky registruje přes Ca
 
 **Aktualizace a ztracené povolení.** macOS váže Zpřístupnění na podpis aplikace.
 Ad-hoc podpis (3.3.0 a starší) se s každým sestavením měnil, takže po aktualizaci
-povolení přestalo platit, i když v seznamu zůstalo zapnuté. Aplikace si pamatuje,
-pod kterou verzí povolení měla, a po kliknutí na **Povolit** svůj starý záznam
+povolení přestalo platit, i když v seznamu zůstalo zapnuté. Když aplikace povolení
+nemá, po kliknutí na **Povolit** proto svůj starý záznam
 nejdřív vymaže (`tccutil reset Accessibility net.svasek.docswriter`). Developer ID
 je stálá identita, povolení má proto další aktualizace přežít.
 

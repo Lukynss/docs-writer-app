@@ -124,6 +124,24 @@ class WindowTests(unittest.TestCase):
         self.spin(ui, 0.6)
         self.assertEqual(self.saved, [])
 
+    def test_allow_first_removes_an_entry_of_an_older_version(self):
+        """Verze před 3.3.0 si povolení nepamatovaly, starý záznam se ale maže i po nich."""
+        calls = []
+        self.stack.enter_context(patch.object(app, "_reset_own_permission",
+                                              lambda: calls.append("reset")))
+        self.stack.enter_context(patch.object(
+            app, "_accessibility_ok",
+            lambda prompt=False: calls.append("prompt") if prompt else self.trusted))
+        self.trusted = False
+        ui = self.open()
+        ui._request_permission()
+        self.assertEqual(calls, ["reset", "prompt"])
+        calls.clear()
+        ui._asked_permission = False
+        self.trusted = True                # mezitím zapnuté povolení nesmí zrušit
+        ui._request_permission()
+        self.assertEqual(calls, ["prompt"])
+
     def test_memory_is_never_cleaned_inside_a_macos_call(self):
         """Písmo Tk uklizené uvnitř volání z macOS shodí celý proces."""
         self.stack.enter_context(patch.object(app, "CLEANUP_MS", 300))

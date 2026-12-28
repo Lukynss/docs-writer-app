@@ -1041,7 +1041,7 @@ def _is_bundled() -> bool:
 def _reset_own_permission():
     """Smaže zastaralý záznam Zpřístupnění (jen pro tuhle aplikaci).
 
-    Po aktualizaci má aplikace jiný podpis: v nastavení je dál zapnutá, ale
+    Verze do 3.3.0 měly pokaždé jiný podpis: v nastavení je aplikace dál zapnutá, ale
     macOS jí klávesy nepustí. Dřív musel uživatel záznam ručně odebrat přes −.
     """
     if not _is_bundled():
@@ -2534,8 +2534,10 @@ class DocsWriterApp(ctk.CTk):
             self._open_permissions()
             return
         self._asked_permission = True
-        if self._permission_lost():
-            _reset_own_permission()        # zastaralý záznam po aktualizaci
+        if not _accessibility_ok():
+            # V seznamu může být zapnutá starší verze. Přepínač pak svítí, ale
+            # platí jen pro její podpis, proto začít vždy s čistým záznamem.
+            _reset_own_permission()
         _accessibility_ok(prompt=True)     # systémové okno s cestou do nastavení
 
     def _open_permissions(self):

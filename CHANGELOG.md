@@ -3,7 +3,8 @@
 - Aplikaci podepisuje Developer ID a kontroluje ji Apple. První spuštění už
   neblokuje, stačí potvrdit **Otevřít**.
 - Povolení Zpřístupnění drží na podpisu, takže další aktualizace ho nemají rušit.
-  Při přechodu z 3.3.0 a starších ho ještě jednou zapni.
+  Při přechodu z 3.3.0 a starších ho ještě jednou zapni. Tlačítko **Povolit**
+  přitom samo odstraní záznam po staré verzi, který jen vypadal zapnutý.
 - Opravený vzácný pád během psaní. Python občas uklízel paměť uprostřed volání
   z macOS a aplikace se bez varování zavřela.
 - Upozornění na chybějící oprávnění se v malém okně zalomí hned po otevření.
