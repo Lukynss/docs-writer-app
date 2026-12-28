@@ -47,7 +47,9 @@ The app is free for now. The paywall is fully wired but off: the single gate
 is `licensing.allow_typing()` at the top of `DocsWriterApp._on_start()` —
 while `LICENSING_ENABLED` is `False` it always returns `True` and touches
 nothing (no network, no files). Everything about enabling it lives in
-`PAYMENTS.md`.
+`PAYMENTS.md`. Voluntary contributions are separate: `DONATE_URL` (empty =
+nothing is offered or counted), asked at most twice (`DONATE_AFTER`), never
+while typing and never blocking anything.
 
 The landing-page website lives in a separate repo:
 [Lukynss/docs-writer-web](https://github.com/Lukynss/docs-writer-web)
@@ -124,9 +126,11 @@ redraw per typed key is the main CPU cost, so redraw only on change.
 `setup.py` without importing the GUI. `launcher.py` is the py2app entry point and
 logs to `~/Library/Logs/Docs Writer/startup.log`. `scripts/build_release.py`
 builds arm64 into a fresh `dist/release-*` directory, copies licenses of the
-libraries that are really bundled, strips local paths, signs ad-hoc and produces
-`DocsWriter.zip` and `SHA256SUMS.txt`. It does not notarize, see
-`DISTRIBUTION.md`. Pinned build dependencies are in `requirements-build.txt`.
+libraries that are really bundled, strips local paths, signs and produces
+`DocsWriter.zip` and `SHA256SUMS.txt`. Without options the signature is ad-hoc.
+`--notarize` signs every binary with Developer ID and Hardened Runtime, sends the
+app to Apple and staples the ticket; releases must use it. No entitlements: the
+hardened build was measured to run without any. Setup is in `DISTRIBUTION.md`. Pinned build dependencies are in `requirements-build.txt`.
 The website describes the current release: publish the release first, then the
 web (`CONFIG.version` in `index.html`).
 

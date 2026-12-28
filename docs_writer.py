@@ -27,12 +27,14 @@ import Quartz
 
 import licensing   # paywall — zatím vypnutý, viz PAYMENTS.md
 
-APP_VERSION = "3.3.0"
+APP_VERSION = "3.3.1"
 BUNDLE_ID   = "net.svasek.docswriter"
 GITHUB_REPO = "Lukynss/docs-writer-app"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 UPDATE_API   = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_EVERY = 24 * 3600     # tichá kontrola aktualizací nejvýš jednou denně (s)
+DONATE_URL   = ""            # stránka pro dobrovolný příspěvek; prázdné = nikde se nenabízí
+DONATE_AFTER = (5, 30)       # po kolikátém dopsaném textu se na něj zeptat
 
 # ── Téma: podle loga ──────────────────────────────────────────────────────────
 # Vše vychází z původního loga: jeho modrá (#4F6FFF → #2A3D99) je jediný
@@ -239,6 +241,13 @@ STRINGS = {
         "upd_download":  "Stáhnout v{v}",
         "upd_new":       "Je k dispozici nová verze v{v}",
         "upd_latest":    "Máš nejnovější verzi (v{v})",
+        "sec_support":  "Podpora",
+        "opt_donate":   "Dobrovolný příspěvek",
+        "opt_donate_sub":"Aplikace je zdarma a nic nezamyká. Jestli ti šetří čas, můžeš podpořit její vývoj.",
+        "btn_donate":   "Přispět",
+        "btn_no_thanks":"Ne, díky",
+        "donate_ask":   "Docs Writer je zdarma. Jestli ti šetří čas, můžeš podpořit jeho vývoj.",
+        "menu_donate":  "Přispět na vývoj…",
         # Nabídky
         "menu_about":    "O aplikaci Docs Writer",
         "menu_settings": "Nastavení…",
@@ -417,6 +426,13 @@ STRINGS = {
         "upd_download":  "Download v{v}",
         "upd_new":       "Version {v} is available",
         "upd_latest":    "You're up to date (v{v})",
+        "sec_support":  "Support",
+        "opt_donate":   "Voluntary contribution",
+        "opt_donate_sub":"The app is free and nothing is locked. If it saves you time, you can support its development.",
+        "btn_donate":   "Contribute",
+        "btn_no_thanks":"No thanks",
+        "donate_ask":   "Docs Writer is free. If it saves you time, you can support its development.",
+        "menu_donate":  "Contribute to Development…",
         "menu_about":    "About Docs Writer",
         "menu_settings": "Settings…",
         "menu_hide":     "Hide Docs Writer",
@@ -595,6 +611,13 @@ STRINGS = {
         "upd_download":  "v{v} herunterladen",
         "upd_new":       "Version {v} ist verfügbar",
         "upd_latest":    "Du hast die neueste Version (v{v})",
+        "sec_support":  "Unterstützung",
+        "opt_donate":   "Freiwilliger Beitrag",
+        "opt_donate_sub":"Die App ist kostenlos und nichts ist gesperrt. Wenn sie dir Zeit spart, kannst du die Entwicklung unterstützen.",
+        "btn_donate":   "Beitragen",
+        "btn_no_thanks":"Nein, danke",
+        "donate_ask":   "Docs Writer ist kostenlos. Wenn es dir Zeit spart, kannst du die Entwicklung unterstützen.",
+        "menu_donate":  "Zur Entwicklung beitragen…",
         "menu_about":    "Über Docs Writer",
         "menu_settings": "Einstellungen…",
         "menu_hide":     "Docs Writer ausblenden",
@@ -2001,6 +2024,7 @@ class DocsWriterApp(ctk.CTk):
         self._native_window = None
         self._drag_origin = None
         self._asked_permission = False
+        self._donate_asked = False      # prosba o příspěvek je právě na ploše
 
         # Animační stav pro plynulé přechody
         self._visual_progress = 0.0
@@ -2194,6 +2218,8 @@ class DocsWriterApp(ctk.CTk):
         app_menu.add_command(label=tr("menu_about"),
                              command=lambda: self.tk.call("::tk::mac::standardAboutPanel"))
         app_menu.add_command(label=tr("btn_updates") + "…", command=self._check_updates_visibly)
+        if DONATE_URL:
+            app_menu.add_command(label=tr("menu_donate"), command=self._donate)
         app_menu.add_separator()
         bar.add_cascade(menu=app_menu)
 
@@ -2465,6 +2491,7 @@ class DocsWriterApp(ctk.CTk):
 
         self._perm_note_lbl.configure(text=tr("perm_lost" if lost else "perm_note"))
         self._perm_note.grid() if note else self._perm_note.grid_remove()
+        self._sync_donation()              # chybějící oprávnění má na místě přednost
 
         number, title, sub, button = self._guide_perm
         number.set("✓" if ok else "1", GUIDE_DONE if ok else PRIMARY, "#FFFFFF")
@@ -2911,8 +2938,31 @@ class DocsWriterApp(ctk.CTk):
                       text_color=NOTE_INK, font=ctk.CTkFont(size=12, weight="bold"),
                       command=self._request_permission).pack(side="right", padx=10)
         self._perm_note.grid_remove()
-        m.bind("<Configure>", lambda e: self._perm_note_lbl.configure(
-            wraplength=max(200, e.width - 56 - 170)), add="+")
+
+        # Prosba o příspěvek: na stejném místě, ale klidná. Není to upozornění.
+        self._donate_note = ctk.CTkFrame(m, corner_radius=8, fg_color=CONTROL)
+        self._donate_note.grid(row=1, column=0, sticky="ew", padx=28, pady=(0, 12))
+        for key, command, look in (
+                ("btn_donate", self._donate, {"fg_color": EDGE, "hover_color": PRIMARY}),
+                ("btn_no_thanks", self._answer_donation,
+                 {"fg_color": "transparent", "hover_color": CONTROL_HOVER})):
+            ctk.CTkButton(self._donate_note, text=tr(key), height=28, width=92, corner_radius=7,
+                          text_color=T_PRI, font=ctk.CTkFont(size=12, weight="bold"),
+                          command=command, **look).pack(
+                side="right", padx=(0, 10) if key == "btn_donate" else (0, 4))
+        # Text až po tlačítkách: když je málo místa, zalomí se on, ne ona
+        self._donate_lbl = ctk.CTkLabel(self._donate_note, text=tr("donate_ask"),
+                                        font=ctk.CTkFont(size=13), text_color=T_PRI,
+                                        anchor="w", justify="left")
+        self._donate_lbl.pack(side="left", padx=(16, 8), pady=10)
+        self._donate_note.grid_remove()
+
+        def wrap_notes(_event=None):
+            width = m.winfo_width()
+            self._perm_note_lbl.configure(wraplength=max(200, width - 56 - 170))
+            self._donate_lbl.configure(wraplength=max(200, width - 56 - 250))
+        m.bind("<Configure>", wrap_notes, add="+")
+        wrap_notes()                       # plocha už velikost má, událost by nepřišla
 
         # Bílý list
         sheet = ctk.CTkFrame(m, fg_color="transparent")
@@ -3260,6 +3310,8 @@ class DocsWriterApp(ctk.CTk):
         self._left        = TextStats(text[pos:])
         self._last_result = None
         self._status_cache = None
+        self._donate_asked = False
+        self._sync_donation()
 
         # Nenapsaný text je světle šedý a postupně tmavne, jak se píše. Pozici
         # drží značka: počítat ji pokaždé od začátku by u dlouhého textu
@@ -3438,8 +3490,10 @@ class DocsWriterApp(ctk.CTk):
         self._caret.place_forget()
         self._start_hotkeys()              # Stop (ESC) vrátit ostatním aplikacím
         self._resume_at = self.engine.pos if 0 < self.engine.pos < self.engine.total else 0
-        if result == "completed" and self._settings.get("onboarded") is not True:
-            self._set_setting("onboarded", True)
+        if result == "completed":
+            if self._settings.get("onboarded") is not True:
+                self._set_setting("onboarded", True)
+            self._count_finished()
         self._show_result(result)
 
         if result == "completed":
@@ -3476,6 +3530,34 @@ class DocsWriterApp(ctk.CTk):
             self._eta_lbl.configure(text="   ·   " + tr("eta_done"))
         self._animate()
 
+    # ── Dobrovolný příspěvek ─────────────────────────────────────────────────
+    # Nic neodemyká a nikam se nehlásí: počet dopsaných textů zůstává v nastavení.
+
+    def _count_finished(self):
+        """Zeptá se po pátém dopsaném textu, a když zůstane bez odpovědi, naposled
+        po třicátém. Jakákoli odpověď prosbu ukončí navždy."""
+        if not DONATE_URL or self._settings.get("donate_answered") is True:
+            return
+        count = int(_number(self._settings.get("finished_texts"), 0, 10**6, 0)) + 1
+        self._set_setting("finished_texts", count)
+        self._donate_asked = count in DONATE_AFTER
+        self._sync_donation()
+
+    def _sync_donation(self):
+        if self._donate_asked and self._trusted:
+            self._donate_note.grid()
+        else:
+            self._donate_note.grid_remove()
+
+    def _answer_donation(self):
+        self._donate_asked = False
+        self._sync_donation()
+        self._set_setting("donate_answered", True)
+
+    def _donate(self):
+        self._answer_donation()
+        webbrowser.open(DONATE_URL)
+
     def _badge_set(self, text: str, color: str):
         key = (text, color)
         if key == self._badge_cache:
@@ -3509,7 +3591,7 @@ class DocsWriterApp(ctk.CTk):
             card.pack(fill="x")
             return card
 
-        def row(card, title, sub=None, last=False):
+        def row(card, title, sub=None, last=False, wrap=300):
             line = ctk.CTkFrame(card, fg_color="transparent")
             line.pack(fill="x", padx=14, pady=(9, 9))
             texts = ctk.CTkFrame(line, fg_color="transparent")
@@ -3518,7 +3600,7 @@ class DocsWriterApp(ctk.CTk):
                          font=ctk.CTkFont(size=13)).pack(anchor="w")
             if sub:
                 ctk.CTkLabel(texts, text=sub, height=16, text_color=T_TER, justify="left",
-                             wraplength=300, font=ctk.CTkFont(size=11)).pack(anchor="w")
+                             wraplength=wrap, font=ctk.CTkFont(size=11)).pack(anchor="w")
             if not last:
                 ctk.CTkFrame(card, height=1, corner_radius=0, fg_color=SPINE_LINE).pack(
                     fill="x", padx=14)
@@ -3563,6 +3645,13 @@ class DocsWriterApp(ctk.CTk):
                                       font=ctk.CTkFont(size=13), command=self._update_action)
         self._upd_btn.pack(side="right")
         self._render_update()
+
+        if DONATE_URL:
+            line = row(group(tr("sec_support")), tr("opt_donate"), tr("opt_donate_sub"),
+                       last=True, wrap=240)
+            ctk.CTkButton(line, text=tr("btn_donate"), width=132, height=28, corner_radius=7,
+                          fg_color=CONTROL, hover_color=CONTROL_HOVER, text_color=T_PRI,
+                          font=ctk.CTkFont(size=13), command=self._donate).pack(side="right")
 
         lang = group(tr("lang_label"))
         self._lang_menu = ctk.CTkSegmentedButton(

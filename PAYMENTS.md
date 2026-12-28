@@ -1,4 +1,19 @@
-# PAYMENTS.md — plán paywallu (zatím vypnuto, aplikace je zdarma)
+# PAYMENTS.md — příspěvek a plán paywallu
+
+## Dobrovolný příspěvek
+
+Zapíná ho jediná konstanta `DONATE_URL` v `docs_writer.py`: vlož do ní adresu
+stránky pro příspěvek (Ko-fi apod.). Prázdná znamená, že se nikde nenabízí a nic
+se nepočítá. Na webu je to `CONFIG.donateUrl`.
+
+- Odkaz je v Nastavení a v nabídce **Docs Writer**.
+- Prosba v okně přijde po dopsaném textu číslo 5, bez odpovědi naposled po 30
+  (`DONATE_AFTER`). Kterékoli tlačítko ji ukončí navždy (`donate_answered`).
+- Nic neodemyká, nic neodesílá. Počet textů (`finished_texts`) je jen
+  v `settings.json`, aplikace pouze otevře stránku v prohlížeči.
+- Se zapnutým paywallem `DONATE_URL` vyprázdni: texty říkají, že je aplikace zdarma.
+
+# Plán paywallu (zatím vypnuto, aplikace je zdarma)
 
 Vše je připravené tak, aby se paywall zapnul **jedním přepínačem** —
 `LICENSING_ENABLED` v `licensing.py`. Dokud je `False`, aplikace se chová

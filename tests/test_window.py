@@ -398,6 +398,111 @@ class WindowTests(unittest.TestCase):
         ui.update()
         self.assertFalse(ui._upd_pill.winfo_ismapped())
 
+    # ── Dobrovolný příspěvek ─────────────────────────────────────────────────
+
+    def finish_texts(self, ui, count):
+        """Dopíše krátký text; vrátí, po kolikátém se aplikace zeptala."""
+        asked = []
+        self.spin(ui, 0.1)                 # vložení textu musí okno zpracovat před startem
+        for number in range(1, count + 1):
+            self.run_to_end(ui)
+            ui.update()
+            if ui._donate_note.winfo_ismapped():
+                asked.append(number)
+        return asked
+
+    def test_donation_is_nowhere_without_a_link(self):
+        self.stack.enter_context(patch.object(app, "DONATE_URL", ""))
+        ui = self.open(finished_texts=4)
+        ui._tb.insert("1.0", "a")
+        self.assertEqual(self.finish_texts(ui, 2), [])
+        self.assertEqual(ui._settings["finished_texts"], 4)
+        ui._open_settings()
+        labels = [ui._menu.nametowidget(ui._menu.entrycget(0, "menu")).entrycget(i, "label")
+                  for i in range(2)]
+        self.assertNotIn(app.tr("menu_donate"), labels)
+
+    def test_donation_asks_twice_when_ignored(self):
+        self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
+        ui = self.open()
+        ui._tb.insert("1.0", "a")
+        self.assertEqual(self.finish_texts(ui, 7), [5])    # další psaní ji schová
+        ui._settings["finished_texts"] = 28
+        self.assertEqual(self.finish_texts(ui, 4), [2])
+        ui._settings["finished_texts"] = "rozbité"
+        self.assertEqual(self.finish_texts(ui, 1), [])
+
+    def test_any_answer_ends_the_asking(self):
+        self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
+        for answer, opened in (("_answer_donation", 0), ("_donate", 1)):
+            self.settings = {"language": "cs", "finished_texts": 4}
+            ui = self.open()
+            ui._tb.insert("1.0", "a")
+            self.assertEqual(self.finish_texts(ui, 1), [1])
+            with patch.object(app.webbrowser, "open") as browser:
+                getattr(ui, answer)()
+            self.assertEqual(browser.call_count, opened)
+            ui.update()
+            self.assertFalse(ui._donate_note.winfo_ismapped())
+            ui._settings["finished_texts"] = 29
+            self.assertEqual(self.finish_texts(ui, 1), [])
+            ui._flush_settings()
+            self.assertTrue(self.saved[-1]["donate_answered"])
+
+    def test_donation_never_covers_the_permission_note(self):
+        self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
+        ui = self.open(finished_texts=4, onboarded=True)
+        ui._tb.insert("1.0", "a")
+        self.assertEqual(self.finish_texts(ui, 1), [1])
+        ui._open_settings()
+        ui._on_language("Deutsch")                         # přestavba okna ji zachová
+        self.assertTrue(ui._donate_note.winfo_ismapped())
+        ui._trusted = False
+        ui._sync_permission()
+        ui.update()
+        self.assertTrue(ui._perm_note.winfo_ismapped())
+        self.assertFalse(ui._donate_note.winfo_ismapped())
+
+    def test_notes_wrap_in_the_smallest_window(self):
+        """Hned po otevření, bez změny velikosti: zalomí se text, tlačítka zůstanou celá."""
+        self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
+        for lang in ("cs", "en", "de"):
+            self.settings = {"language": lang, "onboarded": True, "window": "900x600+80+80"}
+            ui = self.open()
+            ui._tb.insert("1.0", TEXT)
+            self.spin(ui, 0.2)
+            self.assertEqual(ui.winfo_width(), 900)
+            for note, trusted in ((ui._donate_note, True), (ui._perm_note, False)):
+                ui._donate_asked, ui._trusted = True, trusted
+                ui._sync_permission()
+                self.spin(ui, 0.1)
+                self.assertTrue(note.winfo_ismapped())
+                for part in note.winfo_children():
+                    self.assertGreaterEqual(part.winfo_width(), part.winfo_reqwidth(), lang)
+            ui._on_close()
+
+    def test_next_text_hides_the_question(self):
+        self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
+        ui = self.open(finished_texts=4)
+        ui._tb.insert("1.0", "a")
+        self.assertEqual(self.finish_texts(ui, 1), [1])
+        ui._tb.insert("1.0", TEXT)
+        self.spin(ui, 0.2)
+        ui._on_start()
+        self.assertTrue(ui.engine.busy)
+        self.assertEqual(ui._donate_note.grid_info(), {})  # hned, ne až po dopsání
+
+    def test_stopped_text_does_not_count(self):
+        self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
+        ui = self.open(finished_texts=4)
+        ui._tb.insert("1.0", TEXT)
+        ui.engine.pos, ui.engine.total = 3, len(TEXT)
+        ui._run_text = TEXT
+        ui._finish("stopped")
+        ui.update()
+        self.assertEqual(ui._settings["finished_texts"], 4)
+        self.assertFalse(ui._donate_note.winfo_ismapped())
+
     def test_close_while_typing(self):
         ui = self.open()
         ui._tb.insert("1.0", TEXT * 5)

@@ -12,17 +12,10 @@ Potřebuješ Mac s Apple Silicon (M1 a novější) a macOS 12 nebo novější.
 
 1. Stáhni `DocsWriter.zip` z [posledního vydání](https://github.com/Lukynss/docs-writer-app/releases/latest),
    rozbal ho a přesuň **Docs Writer** do složky Aplikace.
-2. Aplikaci otevři. Není notarizovaná, takže ji macOS napoprvé zablokuje: klikni
-   na **Hotovo** a v **Nastavení systému → Soukromí a zabezpečení** dole na
-   **Přesto otevřít**.
+2. Aplikaci otevři a potvrď **Otevřít**. Zkontroloval ji Apple, macOS se jen zeptá,
+   jestli chceš spustit soubor stažený z internetu.
 3. V aplikaci klikni na **Povolit** a v otevřeném seznamu zapni Docs Writer ve
    **Zpřístupnění**. Je to jediné oprávnění, které potřebuje.
-
-Tvrdí macOS, že je aplikace poškozená? Odstraň z ní značku karantény:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/Docs Writer.app"
-```
 
 ## Jak to použít
 
@@ -71,13 +64,20 @@ a kontrola aktualizací.
   nastavení a v Nastavení to jde vypnout.
 - Chyby se zapisují do `~/Library/Logs/Docs Writer/startup.log`, bez textu.
 
+## Dobrovolný příspěvek
+
+Aplikace je zdarma a nic nezamyká. Kdo chce, může přispět na vývoj v Nastavení
+nebo v nabídce **Docs Writer**. Po pátém dopsaném textu se na to jednou zeptá,
+bez odpovědi ještě po třicátém. **Ne, díky** platí navždy. Počet textů zůstává
+jen v nastavení na tvém Macu, tlačítko pouze otevře stránku v prohlížeči.
+
 ## Když něco nefunguje
 
 - **Nic se nepíše.** Chybí Zpřístupnění. Aplikace to ukáže žlutým lístkem
   a tlačítkem **Povolit**.
-- **Po aktualizaci přestala psát.** macOS váže povolení na přesnou verzi
-  aplikace. Klikni na **Povolit** a zapni ji v seznamu znovu. Když nepomůže,
-  odeber ji tlačítkem **−** a přidej zpátky.
+- **Po aktualizaci přestala psát.** Verze 3.3.0 a starší měly jiný podpis, macOS
+  proto povolení zruší. Klikni na **Povolit** a zapni ji v seznamu znovu. Když
+  nepomůže, odeber ji tlačítkem **−** a přidej zpátky.
 - **Dokument text mění.** Automatické opravy, velká písmena a závorky dělá cílová
   aplikace. Vypni je v ní.
 
@@ -111,6 +111,7 @@ DOCS_WRITER_GUI_TEST=1 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python scripts/build_release.py
 ```
 
+Pro vydání přidej `--notarize`, bez něj macOS aplikaci na cizím Macu zablokuje.
 Vznikne nová složka `dist/release-<verze>-…` s aplikací, `DocsWriter.zip`
 a `SHA256SUMS.txt`. Starší sestavení zůstanou. Balíček je jen pro arm64. Před
 vydáním spusť z rozbaleného ZIPu:
