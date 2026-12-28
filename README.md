@@ -64,13 +64,6 @@ a kontrola aktualizací.
   nastavení a v Nastavení to jde vypnout.
 - Chyby se zapisují do `~/Library/Logs/Docs Writer/startup.log`, bez textu.
 
-## Dobrovolný příspěvek
-
-Aplikace je zdarma a nic nezamyká. Kdo chce, může přispět na vývoj v Nastavení
-nebo v nabídce **Docs Writer**. Po pátém dopsaném textu se na to jednou zeptá,
-bez odpovědi ještě po třicátém. **Ne, díky** platí navždy. Počet textů zůstává
-jen v nastavení na tvém Macu, tlačítko pouze otevře stránku v prohlížeči.
-
 ## Když něco nefunguje
 
 - **Nic se nepíše.** Chybí Zpřístupnění. Aplikace to ukáže žlutým lístkem

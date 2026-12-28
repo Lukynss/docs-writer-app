@@ -4,8 +4,8 @@
   neblokuje, stačí potvrdit **Otevřít**.
 - Povolení Zpřístupnění drží na podpisu, takže další aktualizace ho nemají rušit.
   Při přechodu z 3.3.0 a starších ho ještě jednou zapni.
-- Dobrovolný příspěvek na vývoj: v Nastavení, v nabídce a nejvýš dvakrát jako
-  prosba po dopsaném textu. Nic neodemyká a odpověď ji ukončí navždy.
+- Opravený vzácný pád během psaní. Python občas uklízel paměť uprostřed volání
+  z macOS a aplikace se bez varování zavřela.
 - Upozornění na chybějící oprávnění se v malém okně zalomí hned po otevření.
 
 # Docs Writer 3.3.0

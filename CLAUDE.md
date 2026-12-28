@@ -115,6 +115,13 @@ thread calls Tk, including `after`. AppKit window styling goes through
 `NSApplication` breaks Tk). PyObjC resolves names lazily and not thread-safely:
 Quartz names used by background threads are preloaded at import.
 
+**Memory cleanup rule:** automatic garbage collection is off (`gc.disable()` in
+`DocsWriterApp.__init__`), `_collect_garbage` runs it from a Tk timer every
+`CLEANUP_MS`. Tk fonts and variables call Tcl in `__del__`; collected inside a
+macOS callback (`_on_main` block, shortcut, panel button, `NSTimer`) they lose
+Python's thread state and the process dies with `PyEval_RestoreThread … GIL is
+released`. For the same reason never call Tk from such a callback, use `_ui_queue`.
+
 **Pitfalls learned the hard way:** `NSWorkspace.frontmostApplication` only
 updates while the main run loop runs. `CGEventSourceSecondsSinceLastEventType`
 is refreshed up to 0.5 s late, do not use it for timing. A Tk canvas/label

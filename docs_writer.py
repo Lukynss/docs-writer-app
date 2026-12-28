@@ -4,6 +4,7 @@
 
 import contextlib
 import ctypes
+import gc
 import json
 import logging
 import math
@@ -1993,11 +1994,13 @@ class _StepNumber(tk.Canvas):
 POLL_MS = 50   # ~20 fps — plynulé UI bez zahlcení Tk fronty
 ANIM_MS = 30   # animace běží jen, když se něco opravdu hýbe
 HIDDEN_POLL_MS = 250   # okno zakryté dokumentem se nemusí kreslit tak často
+CLEANUP_MS = 5000      # jak často uklidit paměť, viz _collect_garbage
 
 
 class DocsWriterApp(ctk.CTk):
 
     def __init__(self):
+        gc.disable()                    # uklízí jen _collect_garbage
         super().__init__()
         self.title("Docs Writer")
         self.minsize(900, 600)
@@ -2070,6 +2073,7 @@ class DocsWriterApp(ctk.CTk):
         self._layout_id = None
         self.after(2000, self._refresh_permissions)
         self.after(100, self._drain_ui_queue)
+        self.after(CLEANUP_MS, self._collect_garbage)
         self.after(4000, self._auto_update)
         # Nativní změna rámu musí proběhnout z Cocoa run loop, nikoli uvnitř
         # Python callbacku Tk (ten při vnořeném resize ztrácí stav GIL).
@@ -2085,6 +2089,16 @@ class DocsWriterApp(ctk.CTk):
 
     def report_callback_exception(self, exc, val, tb):
         logging.error("Unhandled exception in Tk callback", exc_info=(exc, val, tb))
+
+    def _collect_garbage(self):
+        """Uklidí paměť tady, kde se na Tk sahat smí.
+
+        Písma a proměnné Tk po sobě mažou i v Tcl. Kdyby je Python uklidil sám
+        od sebe uprostřed volání z macOS (panel, zkratka, časovač), zavolal by
+        Tk zevnitř jeho vlastní smyčky, přišel o stav vlákna a proces by spadl.
+        Automatický úklid je proto vypnutý."""
+        gc.collect()
+        self.after(CLEANUP_MS, self._collect_garbage)
 
     # ── Ukládání nastavení ───────────────────────────────────────────────────
 

@@ -124,6 +124,27 @@ class WindowTests(unittest.TestCase):
         self.spin(ui, 0.6)
         self.assertEqual(self.saved, [])
 
+    def test_memory_is_never_cleaned_inside_a_macos_call(self):
+        """Písmo Tk uklizené uvnitř volání z macOS shodí celý proces."""
+        self.stack.enter_context(patch.object(app, "CLEANUP_MS", 300))
+        ui = self.open()
+        inside, cleaned = [False], []
+
+        class Probe:
+            def __del__(self):
+                cleaned.append(inside[0])
+
+        def macos_call():
+            inside[0] = True
+            for _ in range(5000):          # dost na to, aby Python začal uklízet sám
+                probe = Probe()
+                probe.me = probe
+            del probe
+            inside[0] = False
+        app._on_main(macos_call)
+        self.spin(ui, until=lambda: len(cleaned) == 5000)
+        self.assertFalse(any(cleaned))
+
     def test_damaged_settings_still_open(self):
         ui = self.open(language=5, wpm="fast", jitter=float("nan"), sections=[1], window="x",
                        hotkey_toggle="<foo>", hotkey_stop=7, rev_breaks="yes",
@@ -457,7 +478,7 @@ class WindowTests(unittest.TestCase):
         ui._open_settings()
         ui._on_language("Deutsch")                         # přestavba okna ji zachová
         self.assertTrue(ui._donate_note.winfo_ismapped())
-        ui._trusted = False
+        self.trusted = ui._trusted = False                 # i pro pravidelnou kontrolu
         ui._sync_permission()
         ui.update()
         self.assertTrue(ui._perm_note.winfo_ismapped())
@@ -468,12 +489,13 @@ class WindowTests(unittest.TestCase):
         self.stack.enter_context(patch.object(app, "DONATE_URL", "https://example.com/x"))
         for lang in ("cs", "en", "de"):
             self.settings = {"language": lang, "onboarded": True, "window": "900x600+80+80"}
+            self.trusted = True
             ui = self.open()
             ui._tb.insert("1.0", TEXT)
             self.spin(ui, 0.2)
             self.assertEqual(ui.winfo_width(), 900)
             for note, trusted in ((ui._donate_note, True), (ui._perm_note, False)):
-                ui._donate_asked, ui._trusted = True, trusted
+                ui._donate_asked, self.trusted, ui._trusted = True, trusted, trusted
                 ui._sync_permission()
                 self.spin(ui, 0.1)
                 self.assertTrue(note.winfo_ismapped())

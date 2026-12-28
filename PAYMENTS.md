@@ -11,6 +11,8 @@ se nepočítá. Na webu je to `CONFIG.donateUrl`.
   (`DONATE_AFTER`). Kterékoli tlačítko ji ukončí navždy (`donate_answered`).
 - Nic neodemyká, nic neodesílá. Počet textů (`finished_texts`) je jen
   v `settings.json`, aplikace pouze otevře stránku v prohlížeči.
+- Verze 3.3.1 vychází bez odkazu. Až ho doplníš, popiš příspěvek i v `README.md`
+  a `CHANGELOG.md`, zatím v nich schválně není.
 - Se zapnutým paywallem `DONATE_URL` vyprázdni: texty říkají, že je aplikace zdarma.
 
 # Plán paywallu (zatím vypnuto, aplikace je zdarma)
